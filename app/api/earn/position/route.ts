@@ -5,8 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePrivyAuth } from "@/lib/auth/privy-server-auth";
 import { isEarnConfigured } from "@/lib/sdk/privy/config";
 import { fetchVaultPosition } from "@/lib/sdk/privy/earn";
-import { getEarnUsdcBalance } from "@/lib/earn/balance.server";
-import type { Address } from "viem";
+import { EARN_BALANCE_UNAVAILABLE, getEarnUsdcBalance } from "@/lib/earn/balance.server";
 
 export async function GET(request: NextRequest) {
   const access = await requirePlatformApiAccess(request, { resource: "earn.position" });
@@ -25,7 +24,7 @@ export async function GET(request: NextRequest) {
   try {
     const [position, embeddedUsdcBalance] = await Promise.all([
       fetchVaultPosition(auth.embeddedWallet.walletId),
-      getEarnUsdcBalance(auth.embeddedWallet.address as Address),
+      getEarnUsdcBalance(auth.embeddedWallet.walletId).catch(() => null),
     ]);
 
     return withPlatformApiPaymentHeaders(NextResponse.json({
@@ -33,8 +32,9 @@ export async function GET(request: NextRequest) {
       embeddedWallet: {
         walletId: auth.embeddedWallet.walletId,
         address: auth.embeddedWallet.address,
-        usdcBalance: embeddedUsdcBalance.toString(),
+        usdcBalance: embeddedUsdcBalance?.toString() ?? null,
       },
+      balanceError: embeddedUsdcBalance === null ? EARN_BALANCE_UNAVAILABLE : null,
     }), access);
   } catch (error) {
     const message =

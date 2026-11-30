@@ -32,7 +32,7 @@ export type EarnPositionData = {
 export type EarnEmbeddedWalletData = {
   walletId: string;
   address: string;
-  usdcBalance: string;
+  usdcBalance: string | null;
 };
 
 type EarnActionStatus = "pending" | "succeeded" | "rejected" | "failed";
@@ -46,7 +46,7 @@ const TERMINAL_STATUSES = new Set<EarnActionStatus>([
 async function authFetch(
   getAccessToken: () => Promise<string | null>,
   input: string,
-  init?: RequestInit,
+  init?: Parameters<typeof fetch>[1],
 ) {
   const token = await getAccessToken();
   if (!token) throw new Error("Not authenticated");
@@ -148,7 +148,8 @@ export function useEarn(options: { isVisible?: boolean } = {}) {
     setIsLoading(true);
     setError(null);
     try {
-      await Promise.all([fetchVault(), fetchPosition()]);
+      const [, payload] = await Promise.all([fetchVault(), fetchPosition()]);
+      if (typeof payload.balanceError === "string") setError(payload.balanceError);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load earn data");
     } finally {

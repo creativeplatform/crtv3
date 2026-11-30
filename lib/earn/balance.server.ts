@@ -1,33 +1,27 @@
-import { createPublicClient, erc20Abi, http, type Address } from "viem";
-import { base } from "viem/chains";
-import { USDC_TOKEN_ADDRESSES } from "@/lib/contracts/USDCToken";
+import { USDC_TOKEN_DECIMALS } from "@/lib/contracts/USDCToken";
+import { getPrivyClient } from "@/lib/sdk/privy/client";
+import { EARN_CLAIM_CHAIN } from "@/lib/sdk/privy/config";
 
-/** Server balance reads must not use the browser's origin-restricted API key. */
-export async function getEarnUsdcBalance(owner: Address): Promise<bigint> {
-  const apiKey = process.env.ALCHEMY_API_KEY?.trim();
-  const rpcUrl =
-    process.env.BASE_RPC_URL?.trim() ||
-    process.env.ALCHEMY_RPC_URL?.trim() ||
-    (apiKey ? `https://base-mainnet.g.alchemy.com/v2/${apiKey}` : null);
+export const EARN_BALANCE_UNAVAILABLE = "Unable to load your USDC balance. Please try again shortly.";
 
-  if (!rpcUrl) {
-    throw new Error("Earn balance service is not configured. Please try again later.");
-  }
-
-  const client = createPublicClient({
-    chain: base,
-    transport: http(rpcUrl, { retryCount: 0, timeout: 10_000 }),
-  });
-
+/** Read native Base USDC from the same authenticated Privy wallet used for Earn. */
+export async function getEarnUsdcBalance(walletId: string): Promise<bigint> {
   try {
-    return await client.readContract({
-      address: USDC_TOKEN_ADDRESSES.base as Address,
-      abi: erc20Abi,
-      functionName: "balanceOf",
-      args: [owner],
-    });
+    const { balances } = await getPrivyClient().wallets().balance.get(
+      walletId,
+      { asset: "usdc", chain: EARN_CLAIM_CHAIN },
+      { timeout: 10_000, maxRetries: 0 },
+    );
+    const balance = balances.find(({ asset, chain }) => asset === "usdc" && chain === EARN_CLAIM_CHAIN);
+    if (
+      balance?.raw_value_decimals === USDC_TOKEN_DECIMALS &&
+      typeof balance.raw_value === "string" && /^\d+$/.test(balance.raw_value)
+    ) {
+      return BigInt(balance.raw_value);
+    }
   } catch {
-    // RPC errors contain URLs, credentials and call arguments. Keep them private.
-    throw new Error("Unable to load your USDC balance. Please try again shortly.");
+    // Keep provider response details and wallet identifiers out of the client error.
   }
+
+  throw new Error(EARN_BALANCE_UNAVAILABLE);
 }

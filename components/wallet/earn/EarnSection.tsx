@@ -47,12 +47,13 @@ export function EarnSection({ isVisible, onSuccess, onTopUp }: EarnSectionProps)
   const [amount, setAmount] = useState("");
   const [copied, setCopied] = useState(false);
 
+  const embeddedUsdc = embeddedWallet?.usdcBalance;
   const embeddedUsdcFormatted = useMemo(() => {
-    if (!embeddedWallet?.usdcBalance) return "0";
+    if (embeddedUsdc == null) return "—";
     return formatBalanceDisplay(
-      formatUnits(BigInt(embeddedWallet.usdcBalance), USDC_TOKEN_DECIMALS),
+      formatUnits(BigInt(embeddedUsdc), USDC_TOKEN_DECIMALS),
     );
-  }, [embeddedWallet?.usdcBalance]);
+  }, [embeddedUsdc]);
 
   const positionFormatted = position?.assetsInVaultFormatted ?? "0";
   const earnedYieldFormatted = position?.earnedYieldFormatted ?? "0";
@@ -60,8 +61,8 @@ export function EarnSection({ isVisible, onSuccess, onTopUp }: EarnSectionProps)
   const displayAmount = hasPosition
     ? formatBalanceDisplay(positionFormatted)
     : "0";
-  const hasEmbeddedUsdc = Number.parseFloat(embeddedUsdcFormatted) > 0;
-  const hasLoadedBalances = position !== null && embeddedWallet !== null;
+  const hasEmbeddedUsdc = embeddedUsdc != null && BigInt(embeddedUsdc) > 0n;
+  const hasLoadedBalances = position !== null && embeddedUsdc != null;
   const needsTopUp = hasLoadedBalances && !hasEmbeddedUsdc && !hasPosition;
   const embeddedAddress = embeddedWallet?.address ?? null;
   const rewardsApr = Number.parseFloat(vault?.totalRewardsAprPercent ?? "0");
@@ -184,7 +185,7 @@ export function EarnSection({ isVisible, onSuccess, onTopUp }: EarnSectionProps)
           {isConfigured ? (
             <>
               <p className="text-xs text-muted-foreground">
-                Available to deposit: {embeddedWallet ? embeddedUsdcFormatted : "—"} USDC
+                Available to deposit: {embeddedUsdcFormatted} USDC
               </p>
 
               {needsTopUp ? (
@@ -274,7 +275,7 @@ export function EarnSection({ isVisible, onSuccess, onTopUp }: EarnSectionProps)
                     <Button
                       size="sm"
                       className="flex-1"
-                      disabled={isPending || (!amount && mode === "deposit")}
+                      disabled={isPending || (mode === "deposit" && (!amount || !hasEmbeddedUsdc))}
                       onClick={() =>
                         mode === "deposit"
                           ? void handleDeposit()

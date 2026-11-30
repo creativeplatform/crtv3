@@ -1,73 +1,51 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { getEarnUsdcBalance } from "./balance.server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EARN_BALANCE_UNAVAILABLE, getEarnUsdcBalance } from "./balance.server";
 
-const owner = "0x0dAfc518f3D24C74d2489F2F416A3D7951eC8684";
+const getWalletBalance = vi.fn();
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-  vi.unstubAllGlobals();
-});
+vi.mock("@/lib/sdk/privy/client", () => ({
+  getPrivyClient: () => ({ wallets: () => ({ balance: { get: getWalletBalance } }) }),
+}));
 
-function configure() {
-  vi.stubEnv("BASE_RPC_URL", "");
-  vi.stubEnv("ALCHEMY_RPC_URL", "");
-  vi.stubEnv("ALCHEMY_API_KEY", "server-test-key");
-  vi.stubEnv("NEXT_PUBLIC_ALCHEMY_API_KEY", "browser-test-key");
-}
-
-function mockRpc(error?: string) {
-  return vi.fn(async (_url: unknown, init?: RequestInit) => {
-    const request = JSON.parse(String(init?.body));
-    expect(request).toMatchObject({
-      jsonrpc: "2.0",
-      method: "eth_call",
-      params: [{
-        to: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
-        data: `0x70a08231000000000000000000000000${owner.slice(2).toLowerCase()}`,
-      }, "latest"],
-    });
-    return Response.json({
-      jsonrpc: "2.0",
-      id: request.id,
-      ...(error ? { error: { code: -32600, message: error } } : {
-        result: `0x${(2_500_000n).toString(16).padStart(64, "0")}`,
-      }),
-    });
-  });
-}
+const baseUsdc = { asset: "usdc", chain: "base", raw_value: "2500000", raw_value_decimals: 6 };
 
 describe("Earn server USDC balance", () => {
-  it("reads the balance with the server key instead of the browser key", async () => {
-    configure();
-    const fetch = mockRpc();
-    vi.stubGlobal("fetch", fetch);
-    expect(await getEarnUsdcBalance(owner)).toBe(2_500_000n);
-    expect(fetch.mock.calls[0][0]).toBe("https://base-mainnet.g.alchemy.com/v2/server-test-key");
+  beforeEach(() => {
+    getWalletBalance.mockReset();
   });
 
-  it("uses an explicitly configured Base RPC URL", async () => {
-    configure();
-    vi.stubEnv("BASE_RPC_URL", "https://base.example/rpc");
-    const fetch = mockRpc();
-    vi.stubGlobal("fetch", fetch);
-    await getEarnUsdcBalance(owner);
-    expect(fetch.mock.calls[0][0]).toBe("https://base.example/rpc");
-  });
+  it("reads native Base USDC using the Privy wallet ID", async () => {
+    getWalletBalance.mockResolvedValue({
+      balances: [
+        { ...baseUsdc, asset: "usdc.e", raw_value: "10" },
+        { ...baseUsdc, chain: "ethereum", raw_value: "100" },
+        baseUsdc,
+      ],
+    });
 
-  it("reports an unavailable balance without leaking provider details or returning zero", async () => {
-    configure();
-    vi.stubGlobal("fetch", mockRpc("Unspecified origin not on whitelist: server-test-key"));
-    await expect(getEarnUsdcBalance(owner)).rejects.toThrow(
-      /^Unable to load your USDC balance\. Please try again shortly\.$/,
+    expect(await getEarnUsdcBalance("wallet-1")).toBe(2_500_000n);
+    expect(getWalletBalance).toHaveBeenCalledWith(
+      "wallet-1", { asset: "usdc", chain: "base" }, { timeout: 10_000, maxRetries: 0 },
     );
   });
 
-  it("does not fall back to a browser key or a public RPC when server config is absent", async () => {
-    configure();
-    vi.stubEnv("ALCHEMY_API_KEY", "");
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    await expect(getEarnUsdcBalance(owner)).rejects.toThrow("Earn balance service is not configured");
-    expect(fetch).not.toHaveBeenCalled();
+  it("returns zero only when Privy reports a zero balance", async () => {
+    getWalletBalance.mockResolvedValue({ balances: [{ ...baseUsdc, raw_value: "0" }] });
+    expect(await getEarnUsdcBalance("wallet-1")).toBe(0n);
+  });
+
+  it.each([
+    { balances: [] },
+    { balances: [{ ...baseUsdc, raw_value_decimals: 18 }] },
+    { balances: [{ ...baseUsdc, raw_value: "" }] },
+    { balances: [{ ...baseUsdc, raw_value: "-1" }] },
+  ])("reports an unavailable balance for missing or invalid data (%j)", async (payload) => {
+    getWalletBalance.mockResolvedValue(payload);
+    await expect(getEarnUsdcBalance("wallet-1")).rejects.toThrow(EARN_BALANCE_UNAVAILABLE);
+  });
+
+  it("reports a provider failure without exposing response details", async () => {
+    getWalletBalance.mockRejectedValue(new Error("Provider response contains wallet metadata"));
+    await expect(getEarnUsdcBalance("wallet-1")).rejects.toThrow(new Error(EARN_BALANCE_UNAVAILABLE));
   });
 });
