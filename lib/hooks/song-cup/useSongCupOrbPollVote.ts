@@ -7,11 +7,6 @@ import { useLensOrbWrite } from "@/hooks/useLensOrbWrite";
 import { ORB_POLL_ACTION_ADDRESS } from "@/lib/sdk/orb/polls/constants";
 import { getOrbPollVoteParams } from "@/lib/sdk/orb/polls/params";
 import type { SongCupVoteChoice } from "@/lib/sdk/supabase/song-cup-votes";
-import {
-  clearStaleOrbSessionIfNeeded,
-  isIncompleteOrbSessionError,
-} from "@/lib/sdk/orb/session-errors";
-import { formatOrbAuthError } from "@/lib/sdk/orb/format-auth-error";
 import { toast } from "sonner";
 
 function choiceToPollIndex(choice: SongCupVoteChoice): number {
@@ -19,7 +14,7 @@ function choiceToPollIndex(choice: SongCupVoteChoice): number {
 }
 
 export function useSongCupOrbPollVote() {
-  const { canWrite, needsOrbReauth, getSessionClient, promptWriteAccess } = useLensOrbWrite();
+  const { canWrite, getSessionClient, promptWriteAccess } = useLensOrbWrite();
   const [isVoting, setIsVoting] = useState(false);
 
   const voteOnPoll = useCallback(
@@ -31,11 +26,7 @@ export function useSongCupOrbPollVote() {
 
       if (!canWrite) {
         promptWriteAccess();
-        toast.info(
-          needsOrbReauth
-            ? "Sign in again with Orb to vote on Lens."
-            : "Link your Orb account to vote.",
-        );
+        toast.info("Connect your Lens profile to vote.");
         return false;
       }
 
@@ -60,23 +51,17 @@ export function useSongCupOrbPollVote() {
 
         return true;
       } catch (err) {
-        const cleared = clearStaleOrbSessionIfNeeded(err);
-        if (cleared || isIncompleteOrbSessionError(err)) {
-          promptWriteAccess();
-        }
         toast.error(
-          isIncompleteOrbSessionError(err)
-            ? formatOrbAuthError(err)
-            : err instanceof Error
-              ? err.message
-              : "Could not submit vote",
+          err instanceof Error
+            ? err.message
+            : "Could not submit vote",
         );
         return false;
       } finally {
         setIsVoting(false);
       }
     },
-    [canWrite, needsOrbReauth, getSessionClient, promptWriteAccess],
+    [canWrite, getSessionClient, promptWriteAccess],
   );
 
   return { voteOnPoll, isVoting, canWrite, promptWriteAccess };

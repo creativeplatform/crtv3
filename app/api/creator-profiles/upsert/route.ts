@@ -43,15 +43,28 @@ export async function POST(request: NextRequest) {
       twin_address,
       twin_avatar_glb_url,
       twin_chat_endpoint,
-      orb_account_id,
-      lens_account_id,
-      lens_handle,
-      lens_avatar_uri,
       brand_channel_slug,
       social_orb_url,
       social_instagram_url,
       social_x_url,
     } = body;
+
+    const PROTECTED_FIELDS = [
+      'orb_account_id',
+      'lens_account_id',
+      'lens_handle',
+      'lens_avatar_uri',
+    ];
+    const attemptedProtected = PROTECTED_FIELDS.filter((f) => f in body);
+    if (attemptedProtected.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `These fields cannot be updated here: ${attemptedProtected.join(', ')}`,
+        },
+        { status: 400 }
+      );
+    }
 
     if (!owner_address) {
       return NextResponse.json(
@@ -89,10 +102,6 @@ export async function POST(request: NextRequest) {
     }
     if (twin_avatar_glb_url !== undefined) payload.twin_avatar_glb_url = twin_avatar_glb_url;
     if (twin_chat_endpoint !== undefined) payload.twin_chat_endpoint = twin_chat_endpoint;
-    if (orb_account_id !== undefined) payload.orb_account_id = orb_account_id;
-    if (lens_account_id !== undefined) payload.lens_account_id = lens_account_id;
-    if (lens_handle !== undefined) payload.lens_handle = lens_handle;
-    if (lens_avatar_uri !== undefined) payload.lens_avatar_uri = lens_avatar_uri;
 
     const socialValidation = validateAndNormalizeSocialPayload({
       social_orb_url,

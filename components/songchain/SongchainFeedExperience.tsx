@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { SongchainOrbConnect } from "@/components/songchain/SongchainOrbConnect";
+import { SongchainLensConnect } from "@/components/songchain/SongchainLensConnect";
 import { SongchainFeedSection } from "@/components/songchain/SongchainFeedSection";
 import { SongchainGroupPanel } from "@/components/songchain/SongchainGroupPanel";
 import { SongchainGraphPanel } from "@/components/songchain/SongchainGraphPanel";
@@ -76,7 +76,7 @@ export function SongchainFeedExperience({
       <div id={id} className="scroll-mt-8 space-y-8">
         {showWallet && (
           <div className="space-y-6">
-            <SongchainOrbConnect />
+            <SongchainLensConnect />
           </div>
         )}
         <p className="text-center text-sm text-muted-foreground">
@@ -98,7 +98,7 @@ export function SongchainFeedExperience({
     <div id={id} className="scroll-mt-8 space-y-8">
       {showWallet && (
         <div className="space-y-6">
-          <SongchainOrbConnect />
+          <SongchainLensConnect />
           <HallidayOnramp
             hallidayApiKey={config.hallidayApiKey}
             hallidayOutputAsset={config.hallidayOutputAsset}

@@ -156,6 +156,23 @@ export async function POST(request: NextRequest) {
     
     const { owner_address, username, bio, avatar_url } = body;
 
+    const PROTECTED_FIELDS = [
+      'orb_account_id',
+      'lens_account_id',
+      'lens_handle',
+      'lens_avatar_uri',
+    ];
+    const attemptedProtected = PROTECTED_FIELDS.filter((f) => f in body);
+    if (attemptedProtected.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `These fields cannot be updated here: ${attemptedProtected.join(', ')}`,
+        },
+        { status: 400 },
+      );
+    }
+
     if (!owner_address) {
       return NextResponse.json(
         { success: false, error: 'owner_address is required' },
@@ -241,6 +258,23 @@ export async function PUT(request: NextRequest) {
     }
     
     const { owner_address, username, bio, avatar_url } = body;
+
+    const PROTECTED_FIELDS = [
+      'orb_account_id',
+      'lens_account_id',
+      'lens_handle',
+      'lens_avatar_uri',
+    ];
+    const attemptedProtected = PROTECTED_FIELDS.filter((f) => f in body);
+    if (attemptedProtected.length > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `These fields cannot be updated here: ${attemptedProtected.join(', ')}`,
+        },
+        { status: 400 },
+      );
+    }
 
     if (!owner_address) {
       return NextResponse.json(

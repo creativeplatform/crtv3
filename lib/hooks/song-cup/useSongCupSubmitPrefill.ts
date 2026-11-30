@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { fetchAccount } from "@lens-protocol/client/actions";
 import { evmAddress } from "@lens-protocol/client";
 import { useUser } from "@/lib/wallet/react";
-import { useOrbSession } from "@/lib/hooks/orb/useOrbSession";
+import { useLensSession } from "@/context/LensSessionContext";
 import { useCreatorProfile } from "@/lib/hooks/metokens/useCreatorProfile";
 import { createLensClient } from "@/lib/sdk/lens/create-client";
 import { logger } from "@/lib/utils/logger";
@@ -27,7 +27,7 @@ function normalizeHandle(value: string | null | undefined): string {
 
 export function useSongCupSubmitPrefill(): SongCupSubmitPrefill {
   const user = useUser();
-  const { lensAccount, linkStatus } = useOrbSession();
+  const { lensAccount, canWrite } = useLensSession();
   const { profile } = useCreatorProfile(user?.address);
 
   const [email, setEmail] = useState("");
@@ -44,7 +44,7 @@ export function useSongCupSubmitPrefill(): SongCupSubmitPrefill {
   }, [user?.email]);
 
   useEffect(() => {
-    if (linkStatus !== "linked" || !lensAccount) {
+    if (!canWrite || !lensAccount) {
       const fallback = normalizeHandle(profile?.lens_handle);
       if (fallback) {
         setArtistHandle(fallback);
@@ -86,7 +86,7 @@ export function useSongCupSubmitPrefill(): SongCupSubmitPrefill {
     return () => {
       cancelled = true;
     };
-  }, [lensAccount, linkStatus, profile?.lens_handle]);
+  }, [lensAccount, canWrite, profile?.lens_handle]);
 
   return {
     email,

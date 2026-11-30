@@ -30,7 +30,7 @@ export function SongchainShareLiveDialog({
   onPosted,
 }: SongchainShareLiveDialogProps) {
   const [content, setContent] = useState("");
-  const { createPost, isPosting, canWrite, needsOrbReauth, promptWriteAccess } =
+  const { createPost, isPosting, canWrite, promptWriteAccess } =
     useSongchainPost();
 
   const handlePost = async () => {
@@ -65,9 +65,7 @@ export function SongchainShareLiveDialog({
             </p>
             {!canWrite && (
               <p className="text-xs text-muted-foreground">
-                {needsOrbReauth
-                  ? "Sign in again with Orb to post."
-                  : "Connect wallet and link Orb to post."}
+                "Connect your Lens profile to post."
               </p>
             )}
             <Textarea
@@ -80,7 +78,7 @@ export function SongchainShareLiveDialog({
             <div className="flex justify-between gap-2">
               {!canWrite ? (
                 <Button type="button" variant="outline" size="sm" onClick={promptWriteAccess}>
-                  {needsOrbReauth ? "Sign in again" : "Link Orb"}
+                  "Connect Lens"
                 </Button>
               ) : (
                 <Button

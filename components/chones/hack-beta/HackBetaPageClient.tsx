@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { SongchainOrbConnect } from "@/components/songchain/SongchainOrbConnect";
+import { SongchainLensConnect } from "@/components/songchain/SongchainLensConnect";
 import { SongCupFeedPanel } from "@/components/songchain/song-cup/SongCupFeedPanel";
 import { ChonesXFollowStrip } from "@/components/chones/ChonesXFollowStrip";
 import { HackBetaHero } from "./HackBetaHero";
@@ -47,7 +47,7 @@ export function HackBetaPageClient({ config }: HackBetaPageClientProps) {
 
       <div className="mx-auto max-w-7xl space-y-8 px-4 pb-12 sm:px-6">
         <ChonesXFollowStrip />
-        <SongchainOrbConnect />
+        <SongchainLensConnect />
         <div id="hack-beta-submit" className="scroll-mt-8">
           <HackBetaSubmitPanel />
         </div>
@@ -61,7 +61,7 @@ export function HackBetaPageClient({ config }: HackBetaPageClientProps) {
               groupId={config.groupId}
               graphId={config.graphId}
               feedTitle="HACKATHON BETA feed"
-              feedDescription="Member-only posts — join the club on Orb to read and post on the hackathon feed."
+              feedDescription="Member-only posts — join the club on Lens to read and post on the hackathon feed."
               placeholder="Share something with Chones…"
               orbClubUrl={
                 config.groupId

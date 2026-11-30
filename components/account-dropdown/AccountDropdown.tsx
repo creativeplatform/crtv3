@@ -132,7 +132,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useMeTokensSupabase } from "@/lib/hooks/metokens/useMeTokensSupabase";
 import { useMeTokenHoldings, type MeTokenHolding } from "@/lib/hooks/metokens/useMeTokenHoldings";
 import { chains, lensChain } from "@/config";
-import { useOrbSession } from "@/context/OrbSessionContext";
+import { useLensSession } from "@/context/LensSessionContext";
 import { HydrationSafe } from "@/components/ui/hydration-safe";
 import { useMembershipNFTs, type MembershipNFT } from "@/lib/hooks/unlock/useMembershipNFTs";
 import {
@@ -283,16 +283,13 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
   function AccountDropdown(_, ref) {
   const { openAuthModal } = useAuthModal();
   const {
-    isAuthenticated: isOrbAuthenticated,
     lensAccount,
-    openLoginModal: openOrbLogin,
-    linkProfile,
-    isLinking: isOrbLinking,
-    logout: logoutOrb,
-    linkStatus: orbLinkStatus,
-    loginError: orbLoginError,
+    canWrite,
+    status,
+    openConnectModal,
+    disconnect: disconnectLens,
     accountMenuRefreshSignal,
-  } = useOrbSession();
+  } = useLensSession();
   const user = useUser();
   const unifiedLogout = useUnifiedLogout();
   const { chain, setChain, isSettingChain } = useChain();
@@ -384,13 +381,13 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
     setIsDialogOpen(false);
   }, [user]);
 
-  // Reopen account menu after Orb sign-in (desktop only).
+  // Reopen account menu after Lens sign-in (desktop only).
   useEffect(() => {
-    if (!accountMenuRefreshSignal || !isOrbAuthenticated) return;
+    if (!accountMenuRefreshSignal || status !== 'linked') return;
     if (typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches) {
       setIsDropdownOpen(true);
     }
-  }, [accountMenuRefreshSignal, isOrbAuthenticated]);
+  }, [accountMenuRefreshSignal, status]);
 
   // Fetch token balances when dialog opens with send action
   useEffect(() => {
@@ -1567,38 +1564,20 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
             <DropdownMenuSeparator />
 
             <div className="px-2 py-2 w-full space-y-2">
-              <p className="text-xs text-muted-foreground">Orb / Lens</p>
-              {isOrbAuthenticated ? (
+              <p className="text-xs text-muted-foreground">Lens</p>
+              {canWrite ? (
                 <div className="space-y-2">
-                  <p
-                    className={
-                      orbLinkStatus === "linked"
-                        ? "text-xs text-green-600 dark:text-green-400"
-                        : "text-xs text-amber-600 dark:text-amber-400"
-                    }
-                  >
-                    {orbLinkStatus === "linked" ? "Linked" : "Signed in"}
-                    {lensAccount ? `: ${shortenAddress(lensAccount)}` : ""}
+                  <p className="text-xs text-green-600 dark:text-green-400">
+                    Linked{lensAccount ? `: ${shortenAddress(lensAccount)}` : ""}
                   </p>
                   <div className="flex gap-2">
                     <Button
-                      variant="outline"
-                      size="sm"
-                      className="flex-1 text-xs"
-                      disabled={isOrbLinking}
-                      onClick={() =>
-                        linkProfile(primaryAddress)
-                      }
-                    >
-                      {isOrbLinking ? "Linking…" : "Sync profile"}
-                    </Button>
-                    <Button
                       variant="ghost"
                       size="sm"
-                      className="text-xs"
-                      onClick={() => logoutOrb()}
+                      className="w-full text-xs"
+                      onClick={() => disconnectLens()}
                     >
-                      Orb out
+                      Disconnect
                     </Button>
                   </div>
                 </div>
@@ -1609,10 +1588,10 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
                   className="w-full text-xs"
                   onClick={() => {
                     setIsDropdownOpen(false);
-                    openOrbLogin();
+                    openConnectModal();
                   }}
                 >
-                  Link Orb
+                  Connect Lens
                 </Button>
               )}
             </div>

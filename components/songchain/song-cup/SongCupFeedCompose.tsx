@@ -39,7 +39,7 @@ export function SongCupFeedCompose({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
-  const { createPost, isPosting, canWrite, needsOrbReauth, promptWriteAccess } =
+  const { createPost, isPosting, canWrite, promptWriteAccess } =
     useSongchainPost();
 
   useEffect(() => {
@@ -168,9 +168,7 @@ export function SongCupFeedCompose({
         <div className="flex flex-col gap-3">
           {!canWrite && (
             <p className={cn("text-xs", songCupMuted)}>
-              {needsOrbReauth
-                ? "Your Orb session expired partially — sign in again with Orb to post."
-                : "Connect wallet, sign in with Orb, and link your profile to post to this feed."}
+              "Connect your Lens profile to post to this feed."
             </p>
           )}
 
@@ -221,7 +219,7 @@ export function SongCupFeedCompose({
               onClick={promptWriteAccess}
               className="w-fit"
             >
-              {needsOrbReauth ? "Sign in again" : "Link Orb to post"}
+              "Connect Lens to post"
             </Button>
           ) : (
             <div className="flex items-center justify-between gap-2">

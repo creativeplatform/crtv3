@@ -1,39 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { hasOrbWriteCredentials } from '@/lib/sdk/orb/login';
 
-/** Mirrors useLensOrbWrite gating (kept in sync with hooks/useLensOrbWrite.ts). */
-function lensOrbWriteFlags(
-  session: { accessToken: string; refreshToken?: string } | null,
-  isAuthenticated: boolean,
-  linkStatus: 'idle' | 'linked' | 'needs_wallet' | 'failed',
+/** Mirrors useLensOrbWrite gating with LensSessionContext state. */
+function lensWriteFlags(
+  status: 'idle' | 'connecting' | 'selecting' | 'authenticating' | 'linked',
+  sessionClient: unknown,
+  selectedAccount: unknown,
 ) {
-  const hasWriteCredentials = hasOrbWriteCredentials(session);
-  return {
-    canWrite:
-      isAuthenticated && linkStatus === 'linked' && hasWriteCredentials,
-    needsOrbReauth:
-      isAuthenticated && linkStatus === 'linked' && !hasWriteCredentials,
-  };
+  const canWrite = status === 'linked' && !!sessionClient && !!selectedAccount;
+  return { canWrite };
 }
 
 describe('useLensOrbWrite gating', () => {
-  it('canWrite is false when linked but refresh token is missing', () => {
-    const flags = lensOrbWriteFlags(
-      { accessToken: 'access-only' },
-      true,
-      'linked',
-    );
+  it('canWrite is false when no session', () => {
+    const flags = lensWriteFlags('linked', null, { address: '0x123' });
     expect(flags.canWrite).toBe(false);
-    expect(flags.needsOrbReauth).toBe(true);
   });
 
-  it('canWrite is true when linked with full credentials', () => {
-    const flags = lensOrbWriteFlags(
-      { accessToken: 'access', refreshToken: 'refresh' },
-      true,
-      'linked',
-    );
+  it('canWrite is true when linked with session and account', () => {
+    const flags = lensWriteFlags('linked', {}, { address: '0x123' });
     expect(flags.canWrite).toBe(true);
-    expect(flags.needsOrbReauth).toBe(false);
+  });
+
+  it('canWrite is false when still connecting', () => {
+    const flags = lensWriteFlags('connecting', null, null);
+    expect(flags.canWrite).toBe(false);
   });
 });
