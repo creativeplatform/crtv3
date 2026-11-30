@@ -284,11 +284,10 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
   const { openAuthModal } = useAuthModal();
   const {
     lensAccount,
+    selectedAccount,
     canWrite,
-    status,
     openConnectModal,
     disconnect: disconnectLens,
-    accountMenuRefreshSignal,
   } = useLensSession();
   const user = useUser();
   const unifiedLogout = useUnifiedLogout();
@@ -380,14 +379,6 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
   useEffect(() => {
     setIsDialogOpen(false);
   }, [user]);
-
-  // Reopen account menu after Lens sign-in (desktop only).
-  useEffect(() => {
-    if (!accountMenuRefreshSignal || status !== 'linked') return;
-    if (typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches) {
-      setIsDropdownOpen(true);
-    }
-  }, [accountMenuRefreshSignal, status]);
 
   // Fetch token balances when dialog opens with send action
   useEffect(() => {
@@ -1568,7 +1559,7 @@ export const AccountDropdown = forwardRef<AccountDropdownHandle>(
               {canWrite ? (
                 <div className="space-y-2">
                   <p className="text-xs text-green-600 dark:text-green-400">
-                    Linked{lensAccount ? `: ${shortenAddress(lensAccount)}` : ""}
+                    Lens connected · {selectedAccount?.handle ?? (lensAccount && shortenAddress(lensAccount))}
                   </p>
                   <div className="flex gap-2">
                     <Button

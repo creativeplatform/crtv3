@@ -27,7 +27,7 @@ import {
 import { getWalletAddressFromAuthHeaders } from '@/lib/auth/require-wallet';
 import { getLensChain } from '@/lib/sdk/lens/chains';
 
-export type LensSessionStatus = 'idle' | 'connecting' | 'selecting' | 'authenticating' | 'linked';
+export type LensSessionStatus = 'idle' | 'wallet-picker' | 'connecting' | 'selecting' | 'authenticating' | 'linked';
 
 export type LensSessionContextValue = {
   sessionClient: SessionClient | null;
@@ -44,12 +44,13 @@ export type LensSessionContextValue = {
   clearConnectError: () => void;
   connectEmbeddedWallet: () => Promise<void>;
   connectExternalWallet: () => void;
+  connectedExternalWallets: Address[];
+  selectExternalWallet: (address: Address) => Promise<void>;
+  chooseWallet: () => void;
   selectAccount: (account: LensAvailableAccount) => Promise<void>;
   disconnect: () => void;
   syncSession: () => Promise<SessionClient | null>;
   getSessionClient: () => Promise<SessionClient>;
-  /** Bumped after successful link so menus can reopen. */
-  accountMenuRefreshSignal: number;
 };
 
 const LensSessionContext = createContext<LensSessionContextValue | null>(null);
@@ -62,7 +63,6 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
   const [status, setStatus] = useState<LensSessionStatus>('idle');
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
   const [connectError, setConnectError] = useState<string | null>(null);
-  const [accountMenuRefreshSignal, setAccountMenuRefreshSignal] = useState(0);
   const [linkedWalletAddress, setLinkedWalletAddress] = useState<Address | null>(null);
   const externalConnectionPending = useRef(false);
 
@@ -73,6 +73,9 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
   const { getAuthHeaders } = useWalletAuth();
 
   const appWalletAddress = (walletAddress ?? user?.address) as Address | undefined;
+  const connectedExternalWallets = useMemo(() => [...new Set(wallets
+    .filter((wallet) => wallet.walletClientType !== 'privy')
+    .map((wallet) => getAddress(wallet.address)))], [wallets]);
 
   const lensAccount = useMemo(() => {
     if (!selectedAccount) return null;
@@ -82,10 +85,6 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
   const canWrite = useMemo(() => {
     return status === 'linked' && !!sessionClient && !!selectedAccount;
   }, [status, sessionClient, selectedAccount]);
-
-  const bumpAccountMenuRefresh = useCallback(() => {
-    setAccountMenuRefreshSignal((n) => n + 1);
-  }, []);
 
   const clearSession = useCallback(
     (options?: { notify?: boolean }) => {
@@ -127,43 +126,29 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
         throw new Error('Sign in to Creative TV before connecting Lens.');
       }
 
-      try {
-        const authHeaders = await getAuthHeaders();
-        const ownerAddress =
-          getWalletAddressFromAuthHeaders(authHeaders) || appWalletAddress.toLowerCase();
+      const authHeaders = await getAuthHeaders();
+      const ownerAddress =
+        getWalletAddressFromAuthHeaders(authHeaders) || appWalletAddress.toLowerCase();
 
-        const res = await fetch('/api/creator-profiles/link-lens', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...authHeaders,
-          },
-          body: JSON.stringify({
-            accessToken,
-            owner_address: ownerAddress,
-            lens_account_id: account.address,
-          }),
-        });
+      const res = await fetch('/api/creator-profiles/link-lens', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          accessToken,
+          owner_address: ownerAddress,
+          lens_account_id: account.address,
+        }),
+      });
 
-        const json = await res.json();
-
-        if (!res.ok) {
-          throw new Error(json.error || `Link failed (${res.status})`);
-        }
-
-        setLinkedWalletAddress(ownerAddress as Address);
-        setStatus('linked');
-        setIsConnectModalOpen(false);
-        bumpAccountMenuRefresh();
-        toast.success('Lens profile connected');
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to link Lens profile';
-        setConnectError(message);
-        toast.error(message);
-        setStatus('selecting');
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        throw new Error(json?.error || `Link failed (${res.status})`);
       }
     },
-    [appWalletAddress, getAuthHeaders, bumpAccountMenuRefresh],
+    [appWalletAddress, getAuthHeaders],
   );
 
   const authenticateWithAccount = useCallback(
@@ -176,9 +161,12 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
         if (!valid) {
           throw new Error('Lens session is not valid');
         }
+        await persistLink(session, account);
         setSelectedAccount(account);
         setSessionClient(session);
-        await persistLink(session, account);
+        setLinkedWalletAddress(appWalletAddress ?? null);
+        setStatus('linked');
+        toast.success('Lens profile connected');
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Lens authentication failed';
         setConnectError(message);
@@ -186,7 +174,7 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
         toast.error(message);
       }
     },
-    [persistLink],
+    [appWalletAddress, persistLink],
   );
 
   const loadAvailableAccounts = useCallback(async (signer: WalletClient) => {
@@ -210,6 +198,8 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
     getEthereumProvider: () => ReturnType<(typeof wallets)[number]['getEthereumProvider']>;
   }) => {
     setConnectError(null);
+    setActiveSigner(null);
+    setAvailableAccounts([]);
     setStatus('connecting');
     try {
       const provider = await wallet.getEthereumProvider();
@@ -229,6 +219,7 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
     onSuccess: ({ wallet }) => {
       if (!externalConnectionPending.current) return;
       externalConnectionPending.current = false;
+      setIsConnectModalOpen(true);
       if (wallet.type === 'ethereum') {
         void loadConnectedWallet(wallet);
       } else {
@@ -240,6 +231,8 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
       if (!externalConnectionPending.current) return;
       externalConnectionPending.current = false;
       setStatus('idle');
+      setConnectError('Wallet connection was canceled or could not be completed. Choose a wallet to try again.');
+      setIsConnectModalOpen(true);
     },
   });
 
@@ -252,12 +245,35 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
     await loadConnectedWallet(wallet);
   }, [wallets, loadConnectedWallet]);
 
+  const selectExternalWallet = useCallback(async (address: Address) => {
+    const wallet = wallets.find((item) => item.walletClientType !== 'privy'
+      && item.address.toLowerCase() === address.toLowerCase());
+    if (!wallet) {
+      setConnectError('This wallet disconnected. Connect it again to continue.');
+      return;
+    }
+    await loadConnectedWallet(wallet);
+  }, [wallets, loadConnectedWallet]);
+
   const connectExternalWallet = useCallback(() => {
-    externalConnectionPending.current = true;
     setConnectError(null);
-    setStatus('connecting');
+    setIsConnectModalOpen(false);
+    setStatus('wallet-picker');
+  }, []);
+
+  // Give the Lens dialog a chance to close before Privy takes focus.
+  useEffect(() => {
+    if (status !== 'wallet-picker' || externalConnectionPending.current) return;
+    externalConnectionPending.current = true;
     connectWallet({ walletChainType: 'ethereum-only' });
-  }, [connectWallet]);
+  }, [status, connectWallet]);
+
+  const chooseWallet = useCallback(() => {
+    setStatus('idle');
+    setConnectError(null);
+    setAvailableAccounts([]);
+    setActiveSigner(null);
+  }, []);
 
   const selectAccount = useCallback(async (account: LensAvailableAccount) => {
     if (!activeSigner) {
@@ -268,24 +284,19 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
   }, [activeSigner, authenticateWithAccount]);
 
   const openConnectModal = useCallback(() => {
+    if (status === 'wallet-picker') return;
     if (!appWalletAddress) {
       openAuthModal();
       return;
     }
     setConnectError(null);
     setIsConnectModalOpen(true);
-  }, [appWalletAddress, openAuthModal]);
+  }, [appWalletAddress, openAuthModal, status]);
 
   const closeConnectModal = useCallback(() => {
-    if (externalConnectionPending.current) {
-      externalConnectionPending.current = false;
-      setStatus('idle');
-    }
+    if (externalConnectionPending.current) return;
     setIsConnectModalOpen(false);
-    if (status === 'selecting' && !sessionClient) {
-      setStatus('idle');
-    }
-  }, [status, sessionClient]);
+  }, []);
 
   const syncSession = useCallback(async () => {
     if (!sessionClient) return null;
@@ -332,11 +343,13 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
       clearConnectError: () => setConnectError(null),
       connectEmbeddedWallet,
       connectExternalWallet,
+      connectedExternalWallets,
+      selectExternalWallet,
+      chooseWallet,
       selectAccount,
       disconnect,
       syncSession,
       getSessionClient,
-      accountMenuRefreshSignal,
     }),
     [
       sessionClient,
@@ -352,11 +365,13 @@ export function LensSessionProvider({ children }: { children: React.ReactNode })
       closeConnectModal,
       connectEmbeddedWallet,
       connectExternalWallet,
+      connectedExternalWallets,
+      selectExternalWallet,
+      chooseWallet,
       selectAccount,
       disconnect,
       syncSession,
       getSessionClient,
-      accountMenuRefreshSignal,
     ],
   );
 

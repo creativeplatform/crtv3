@@ -7,6 +7,7 @@ import { shortenAddress } from "@/lib/utils/utils";
 export function MobileLensSection() {
   const {
     lensAccount,
+    selectedAccount,
     canWrite,
     status,
     openConnectModal,
@@ -21,7 +22,7 @@ export function MobileLensSection() {
       {isLinked ? (
         <div className="space-y-2 rounded-md border border-gray-200 p-3 dark:border-gray-700">
           <p className="text-xs text-green-600 dark:text-green-400">
-            Linked{lensAccount ? `: ${shortenAddress(lensAccount)}` : ""}
+            Lens connected · {selectedAccount?.handle ?? (lensAccount && shortenAddress(lensAccount))}
           </p>
           <div className="flex gap-2">
             <Button
@@ -39,7 +40,7 @@ export function MobileLensSection() {
           variant="outline"
           size="sm"
           className="w-full text-xs"
-          disabled={status === 'connecting' || status === 'authenticating'}
+          disabled={status === 'wallet-picker'}
           onClick={() => {
             if (typeof window !== "undefined") {
               window.dispatchEvent(new Event("crtv:close-mobile-menu"));
