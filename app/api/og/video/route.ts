@@ -8,6 +8,7 @@ import {
 } from "@/services/video-assets";
 import { convertFailingGateway } from "@/lib/utils/image-gateway";
 import { serverLogger } from "@/lib/utils/logger";
+import { isVideoAssetId } from "@/lib/video-provider/asset-id";
 
 export const runtime = "nodejs";
 
@@ -15,8 +16,8 @@ const FETCH_TIMEOUT_MS = 8_000;
 const CACHE_HEADER =
   "public, s-maxage=86400, stale-while-revalidate=604800";
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// Let a new thumbnail or a recovering image gateway replace the fallback promptly.
+const FALLBACK_CACHE_HEADER = "public, max-age=0, s-maxage=60";
 
 /** Host suffixes permitted for remote OG thumbnail fetches (SSRF mitigation). */
 const ALLOWED_HOST_SUFFIXES = [
@@ -52,7 +53,8 @@ async function fallbackImage(): Promise<NextResponse> {
     status: 200,
     headers: {
       "Content-Type": "image/png",
-      "Cache-Control": CACHE_HEADER,
+      "Content-Length": String(buffer.byteLength),
+      "Cache-Control": FALLBACK_CACHE_HEADER,
     },
   });
 }
@@ -184,31 +186,29 @@ async function resolveThumbnailUrl(
   playbackId: string | null
 ): Promise<string | null> {
   if (id) {
-    if (!UUID_REGEX.test(id)) return null;
+    if (!isVideoAssetId(id)) return null;
     const asset = await getVideoAssetByAssetId(id).catch((err) => {
       serverLogger.warn("OG video: getVideoAssetByAssetId failed", err);
       return null;
     });
-    const typed = asset as {
-      thumbnail_url?: string | null;
-      playback_id?: string | null;
-    } | null;
-    const raw = typed?.thumbnail_url;
+    if (asset && asset.status !== "published" && asset.status !== "minted") return null;
+    const raw = asset?.thumbnail_url;
     if (raw?.trim()) return convertFailingGateway(raw.trim());
 
     // Discover pages pass asset id only — fall back to Livepeer via playback_id
-    const assetPlaybackId = typed?.playback_id?.trim();
+    const assetPlaybackId = asset?.playback_id?.trim();
     if (assetPlaybackId) {
       const lpThumb = await livepeerThumbnailFallback(assetPlaybackId);
       if (lpThumb) return lpThumb;
     }
   }
 
-  if (playbackId) {
+  if (isVideoAssetId(playbackId)) {
     const asset = await getVideoAssetByPlaybackId(playbackId).catch((err) => {
       serverLogger.warn("OG video: getVideoAssetByPlaybackId failed", err);
       return null;
     });
+    if (asset && asset.status !== "published" && asset.status !== "minted") return null;
     const raw = asset?.thumbnail_url;
     if (raw?.trim()) return convertFailingGateway(raw.trim());
 
@@ -243,6 +243,7 @@ export async function GET(request: NextRequest) {
             status: 200,
             headers: {
               "Content-Type": remote.contentType,
+              "Content-Length": String(remote.body.byteLength),
               "Cache-Control": CACHE_HEADER,
             },
           });
@@ -262,6 +263,7 @@ export async function GET(request: NextRequest) {
               status: 200,
               headers: {
                 "Content-Type": remote.contentType,
+                "Content-Length": String(remote.body.byteLength),
                 "Cache-Control": CACHE_HEADER,
               },
             });

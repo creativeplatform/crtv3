@@ -4,128 +4,167 @@ export type VodPresignedPart = {
   presignedUrl?: string;
 };
 
-function partUploadUrl(part: VodPresignedPart): string | undefined {
-  return part.url ?? part.presignedUrl;
+export type CompletedVodPart = { partNumber: number; etag: string };
+
+export type PutVodPart = (
+  url: string,
+  body: Blob,
+  contentType: string,
+  signal: AbortSignal,
+  onBytes: (bytes: number) => void,
+) => Promise<string>;
+
+class PartUploadError extends Error {
+  constructor(message: string, readonly retryable: boolean) {
+    super(message);
+  }
 }
 
-export type CompletedVodPart = {
-  partNumber: number;
-  etag: string;
-};
-
-function normalizeEtag(etag: string): string {
-  const trimmed = etag.trim();
-  if (trimmed.startsWith('"') || trimmed.startsWith("W/")) return trimmed;
-  return `"${trimmed.replace(/^"|"$/g, "")}"`;
+function uploadResult(status: number, etag: string | null): string {
+  if (status < 200 || status >= 300) {
+    throw new PartUploadError(`Upload part failed (${status})`, status === 408 || status === 429 || status >= 500);
+  }
+  const trimmed = etag?.trim();
+  if (!trimmed) throw new PartUploadError('Upload part missing ETag', false);
+  return trimmed.startsWith('"') || trimmed.startsWith('W/') ? trimmed : `"${trimmed}"`;
 }
 
-const DEFAULT_PART_RETRIES = 2;
+const putBrowserPart: PutVodPart = (url, body, contentType, signal, onBytes) =>
+  new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const abort = () => request.abort();
+    const cleanup = () => signal.removeEventListener('abort', abort);
+    request.upload.onprogress = (event) => onBytes(event.loaded);
+    request.onload = () => {
+      cleanup();
+      try {
+        resolve(uploadResult(request.status, request.getResponseHeader('ETag')));
+      } catch (error) {
+        reject(error);
+      }
+    };
+    request.onerror = () => {
+      cleanup();
+      reject(new Error('Upload connection interrupted'));
+    };
+    request.onabort = () => {
+      cleanup();
+      reject(new DOMException('Upload canceled', 'AbortError'));
+    };
+    try {
+      signal.throwIfAborted();
+      request.open('PUT', url);
+      request.setRequestHeader('Content-Type', contentType);
+      signal.addEventListener('abort', abort, { once: true });
+      request.send(body);
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
 
-/**
- * FrameWorks VOD uploads: PUT each file slice to its presigned S3 URL, then complete via GraphQL.
- * @see https://logbook.frameworks.network/builders/recordings/#upload-flow
- */
 export async function uploadFileViaPresignedParts(
   file: File,
   parts: VodPresignedPart[],
   options?: {
     partSize?: number;
     uploadId?: string;
-    onProgress?: (percentage: number) => void;
+    concurrency?: 1 | 3;
+    onBytesTransferred?: (sent: number, total: number) => void;
+    onRetryChange?: (retrying: boolean) => void;
+    putPart?: PutVodPart;
     fetchImpl?: typeof fetch;
-    /** Up to 2 retries per part after the initial attempt (3 tries total). */
     maxPartRetries?: number;
-    /** Best-effort `abortVodUpload` when a part still fails after retries. */
     abortVodUpload?: (uploadId: string) => Promise<void>;
   },
 ): Promise<CompletedVodPart[]> {
-  const fetchFn = options?.fetchImpl ?? fetch;
-  const maxRetries = options?.maxPartRetries ?? DEFAULT_PART_RETRIES;
-  const sorted = [...parts]
-    .filter((p) => p.partNumber != null && partUploadUrl(p))
-    .sort((a, b) => (a.partNumber ?? 0) - (b.partNumber ?? 0));
+  // Use XHR in the browser to report transfer bytes while a part is in flight.
+  const fetchPart = options?.fetchImpl;
+  const put: PutVodPart = options?.putPart ?? (fetchPart
+    ? async (url, body, contentType, signal) => {
+        const response = await fetchPart(url, { method: 'PUT', body, signal, headers: { 'Content-Type': contentType } });
+        return uploadResult(response.status, response.headers.get('etag'));
+      }
+    : putBrowserPart);
+  const controller = new AbortController();
+  const maxRetries = options?.maxPartRetries ?? 2;
+  const ordered = [...parts].sort((a, b) => (a.partNumber ?? 0) - (b.partNumber ?? 0));
+  const partSize = options?.partSize ?? Math.ceil(file.size / ordered.length);
+  const transferred = ordered.map(() => 0);
+  const completed: CompletedVodPart[] = [];
+  let nextPart = 0;
+  let retriesInFlight = 0;
+  let sent = 0;
+  let failure: { error: unknown } | undefined;
 
-  if (sorted.length === 0) {
-    throw new Error("No presigned upload parts returned");
+  function reportBytes(index: number, value: number) {
+    sent += value - transferred[index]!;
+    transferred[index] = value;
+    options?.onBytesTransferred?.(sent, file.size);
   }
 
-  const partSize =
-    options?.partSize && options.partSize > 0
-      ? options.partSize
-      : Math.ceil(file.size / sorted.length);
-
-  const completed: CompletedVodPart[] = [];
-  let uploadedBytes = 0;
-
-  const putPartWithRetries = async (
-    part: VodPresignedPart,
-    chunk: Blob,
-  ): Promise<CompletedVodPart> => {
-    const url = partUploadUrl(part)!;
-    let lastError: unknown;
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        const response = await fetchFn(url, {
-          method: "PUT",
-          body: chunk,
-          headers: {
-            "Content-Type": file.type || "application/octet-stream",
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error(`Upload part ${part.partNumber} failed (${response.status})`);
-        }
-
-        const etagHeader = response.headers.get("etag") ?? response.headers.get("ETag");
-        if (!etagHeader) {
-          throw new Error(`Upload part ${part.partNumber} missing ETag`);
-        }
-
-        return {
-          partNumber: part.partNumber!,
-          etag: normalizeEtag(etagHeader),
-        };
-      } catch (err) {
-        lastError = err;
-        if (attempt < maxRetries) {
-          continue;
+  async function uploadPart(index: number) {
+    const part = ordered[index]!;
+    const start = index * partSize;
+    const chunk = file.slice(start, start + partSize);
+    let retrying = false;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        controller.signal.throwIfAborted();
+        try {
+          const etag = await put(part.url ?? part.presignedUrl!, chunk, file.type || 'application/octet-stream',
+            controller.signal, (bytes) => reportBytes(index, Math.min(bytes, chunk.size)));
+          reportBytes(index, chunk.size);
+          completed[index] = { partNumber: part.partNumber!, etag };
+          return;
+        } catch (error) {
+          if (controller.signal.aborted) throw error;
+          if (attempt >= maxRetries || (error instanceof PartUploadError && !error.retryable)) {
+            const detail = error instanceof PartUploadError ? error.message : "Connection interrupted";
+            throw new Error(`Upload part ${part.partNumber} failed. ${detail}`);
+          }
+          reportBytes(index, 0);
+          if (!retrying) {
+            retrying = true;
+            if (++retriesInFlight === 1) options?.onRetryChange?.(true);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
         }
       }
+    } finally {
+      if (retrying && --retriesInFlight === 0) options?.onRetryChange?.(false);
     }
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`Upload part ${part.partNumber} failed`);
-  };
+  }
+
+  async function worker() {
+    while (!controller.signal.aborted && nextPart < ordered.length) {
+      try {
+        await uploadPart(nextPart++);
+      } catch (error) {
+        failure ??= { error };
+        controller.abort();
+      }
+    }
+  }
 
   try {
-    for (let i = 0; i < sorted.length; i++) {
-      const part = sorted[i]!;
-      const start = i * partSize;
-      const end = i === sorted.length - 1 ? file.size : Math.min(start + partSize, file.size);
-      const chunk = file.slice(start, end);
-
-      const completedPart = await putPartWithRetries(part, chunk);
-      completed.push(completedPart);
-
-      uploadedBytes += chunk.size;
-      if (options?.onProgress && file.size > 0) {
-        options.onProgress(Math.round((uploadedBytes / file.size) * 100));
-      }
+    if (!Number.isSafeInteger(partSize) || partSize < 1 || file.size < 1 || !ordered.length ||
+      Math.ceil(file.size / partSize) !== ordered.length || ordered.some((part, index) =>
+        part.partNumber !== index + 1 || !(part.url ?? part.presignedUrl)?.trim())) {
+      throw new Error('Invalid presigned upload parts');
     }
+    await Promise.all(Array.from({ length: Math.min(options?.concurrency ?? 1, ordered.length) }, worker));
+    if (failure) throw failure.error;
     return completed;
-  } catch (err) {
+  } catch (error) {
     const uploadId = options?.uploadId?.trim();
     if (uploadId && options?.abortVodUpload) {
       try {
         await options.abortVodUpload(uploadId);
-      } catch (abortErr) {
-        console.error("[frameworks] abortVodUpload after part failure", {
-          uploadId,
-          error: abortErr instanceof Error ? abortErr.message : String(abortErr),
-        });
+      } catch {
+        console.error('[frameworks] Failed to clean up the multipart session');
       }
     }
-    throw err;
+    throw error;
   }
 }

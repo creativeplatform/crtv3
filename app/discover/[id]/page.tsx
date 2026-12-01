@@ -34,7 +34,7 @@ import { logger } from '@/lib/utils/logger';
 import {
   getSiteOrigin,
   getVideoOgImageUrl,
-  VIDEO_OG_IMAGE,
+  DEFAULT_VIDEO_OG_IMAGE_ALT,
 } from "@/lib/utils/og-image";
 
 type VideoDetailsPageProps = {
@@ -320,9 +320,7 @@ export async function generateMetadata({
     const ogImage = {
       url: ogImageUrl,
       secureUrl: ogImageUrl,
-      width: VIDEO_OG_IMAGE.width,
-      height: VIDEO_OG_IMAGE.height,
-      alt: videoTitle || VIDEO_OG_IMAGE.alt,
+      alt: videoTitle || DEFAULT_VIDEO_OG_IMAGE_ALT,
     };
 
     return {

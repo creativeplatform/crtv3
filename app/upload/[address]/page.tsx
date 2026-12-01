@@ -14,10 +14,13 @@ import Link from "next/link";
 
 interface UploadPageProps {
   params: Promise<{ address: string }>;
+  searchParams: Promise<{ draft?: string | string[] }>;
 }
 
-export default async function UploadPage({ params }: UploadPageProps) {
-  const { address } = await params;
+export default async function UploadPage({ params, searchParams }: UploadPageProps) {
+  const [{ address }, { draft }] = await Promise.all([params, searchParams]);
+  const parsedDraft = typeof draft === "string" && /^[1-9][0-9]*$/.test(draft) ? Number(draft) : 0;
+  const draftId = Number.isSafeInteger(parsedDraft) && parsedDraft > 0 ? parsedDraft : undefined;
 
   return (
     <ProfilePageGuard>
@@ -56,7 +59,7 @@ export default async function UploadPage({ params }: UploadPageProps) {
             </Breadcrumb>
           </div>
           <div>
-            <HookMultiStepForm />
+            <HookMultiStepForm key={address.toLowerCase()} uploadPath={`/upload/${encodeURIComponent(address)}`} draftId={draftId} />
           </div>
         </div>
       </UploadPageClient>

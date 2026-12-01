@@ -44,8 +44,10 @@ export function getVideoOgImagePath({
   const params = new URLSearchParams();
   if (id) params.set("id", id);
   else if (playbackId) params.set("playbackId", playbackId);
-  const qs = params.toString();
-  return qs ? `/api/og/video?${qs}` : DEFAULT_THUMBNAIL_PATH;
+  if (!params.size) return DEFAULT_THUMBNAIL_PATH;
+  // Refresh social and CDN image caches that retained the previous fallback logo.
+  params.set("v", "2");
+  return `/api/og/video?${params}`;
 }
 
 /**
@@ -101,10 +103,4 @@ export function resolveSharePreviewThumbnail({
   return DEFAULT_THUMBNAIL_PATH;
 }
 
-export const VIDEO_OG_IMAGE = {
-  width: 1200,
-  height: 630,
-  alt: "Creative TV video",
-  // Proxied thumbnails vary (jpeg/png/webp); omit strict type in consumers when unsure.
-  type: "image/jpeg",
-} as const;
+export const DEFAULT_VIDEO_OG_IMAGE_ALT = "Creative TV video";
