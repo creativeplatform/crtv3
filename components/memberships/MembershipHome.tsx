@@ -17,6 +17,8 @@ import {
   isCurrentTier,
   type MembershipTierConfig,
 } from "@/lib/access/membership-tiers";
+import { isMembershipCheckoutEnabled } from "@/lib/access/membership-checkout";
+import { MembershipCheckoutPausedNotice } from "./MembershipCheckoutPausedNotice";
 
 type HomeProps = {
   currentMembershipAddress?: string;
@@ -33,7 +35,16 @@ export function MembershipHome({
   const { chain } = useChain();
   const { client, address: clientAddress } = useSmartAccountClient({});
   const address = client?.account?.address ?? clientAddress ?? user?.address;
-  const canPurchase = Boolean(address && client && chain?.id === 8453);
+  const checkoutEnabled = isMembershipCheckoutEnabled();
+  const canPurchase =
+    checkoutEnabled && Boolean(address && client && chain?.id === 8453);
+
+  useEffect(() => {
+    if (!checkoutEnabled) {
+      setIsPurchaseModalOpen(false);
+      setSelectedTier(null);
+    }
+  }, [checkoutEnabled]);
   const { sendUserOperation, isSendingUserOperation } = useSendUserOperation({
     client,
     waitForTxn: true,
@@ -106,6 +117,10 @@ export function MembershipHome({
   }, [address, chain]);
 
   const handlePurchase = (tier: MembershipTierConfig) => {
+    if (!checkoutEnabled) {
+      return;
+    }
+
     if (!address) {
       toast.error("Please connect your wallet first");
       return;
@@ -122,7 +137,7 @@ export function MembershipHome({
   };
 
   const executePurchase = () => {
-    if (!selectedTier || !address) return;
+    if (!checkoutEnabled || !selectedTier || !address) return;
 
     if (!client) {
       toast.error("Wallet not ready. Please try again in a moment.");
@@ -180,6 +195,7 @@ export function MembershipHome({
 
   return (
     <div className="space-y-6 animate-in fade-in zoom-in duration-300">
+      <MembershipCheckoutPausedNotice />
       <MembershipCard className="bg-gradient-to-br from-background to-secondary/20">
         <div className="flex flex-col gap-2 sm:flex-row sm:justify-between sm:items-center">
           <div>
@@ -249,37 +265,44 @@ export function MembershipHome({
               </ul>
 
               <div className="flex flex-col gap-2">
-                {isCurrentPlan ? (
-                  <>
-                    <MembershipButton className="w-full" variant="secondary" disabled>
-                      Current Plan
-                    </MembershipButton>
+                {checkoutEnabled ? (
+                  isCurrentPlan ? (
+                    <>
+                      <MembershipButton className="w-full" variant="secondary" disabled>
+                        Current Plan
+                      </MembershipButton>
+                      <MembershipButton
+                        className="w-full"
+                        variant="outline"
+                        onClick={() => handlePurchase(tier)}
+                        disabled={!canPurchase}
+                      >
+                        Renew
+                      </MembershipButton>
+                    </>
+                  ) : (
                     <MembershipButton
                       className="w-full"
-                      variant="outline"
+                      variant={tier.recommended ? "primary" : "secondary"}
                       onClick={() => handlePurchase(tier)}
                       disabled={!canPurchase}
+                      data-testid="membership-purchase-cta"
                     >
-                      Renew
+                      {hasLowerTier ? "Upgrade" : "Purchase Membership"}
                     </MembershipButton>
-                  </>
-                ) : (
-                  <MembershipButton
-                    className="w-full"
-                    variant={tier.recommended ? "primary" : "secondary"}
-                    onClick={() => handlePurchase(tier)}
-                    disabled={!canPurchase}
-                  >
-                    {hasLowerTier ? "Upgrade" : "Purchase Membership"}
+                  )
+                ) : isCurrentPlan ? (
+                  <MembershipButton className="w-full" variant="secondary" disabled>
+                    Current Plan
                   </MembershipButton>
-                )}
+                ) : null}
               </div>
             </MembershipCard>
           );
         })}
       </div>
 
-      {isPurchaseModalOpen && selectedTier && (
+      {checkoutEnabled && isPurchaseModalOpen && selectedTier && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-background rounded-xl max-w-md w-full p-6 shadow-2xl border border-border animate-in fade-in zoom-in-95 duration-200">
             <div className="flex justify-between items-center mb-6">

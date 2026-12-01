@@ -12,6 +12,10 @@ import { LoginWithEthereumButton } from "@/components/auth/LoginWithEthereumButt
 import { LockKeyhole, ShieldCheck, ShieldX, AlertTriangle, Calendar, ExternalLink } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { getPassDisplayName } from "../../lib/access/membership-labels";
+import {
+  MEMBERSHIP_CHECKOUT_PAUSED_MESSAGE,
+  isMembershipCheckoutEnabled,
+} from "@/lib/access/membership-checkout";
 
 function formatExpiration(expiration?: number): string {
   if (!expiration) return "Unknown";
@@ -58,9 +62,21 @@ function BuyMembershipCta({
 }) {
   if (!profileAddress) {
     return (
-      <div className={`space-y-2 ${className || ""}`}>
+      <div className={`space-y-2 ${className || ""}`} data-testid="buy-membership-paused">
         <p className="text-xs text-muted-foreground">
-          Connect your wallet to view pricing and purchase memberships.
+          {isMembershipCheckoutEnabled()
+            ? "Connect your wallet to view pricing and purchase memberships."
+            : `Connect your wallet to view and manage memberships from your profile. ${MEMBERSHIP_CHECKOUT_PAUSED_MESSAGE}`}
+        </p>
+      </div>
+    );
+  }
+
+  if (!isMembershipCheckoutEnabled()) {
+    return (
+      <div className={`space-y-2 ${className || ""}`} data-testid="buy-membership-paused">
+        <p className="text-xs text-muted-foreground">
+          {MEMBERSHIP_CHECKOUT_PAUSED_MESSAGE}
         </p>
       </div>
     );

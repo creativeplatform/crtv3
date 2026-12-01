@@ -34,6 +34,7 @@ import { ProfileGoLiveButton } from "@/components/Live/ProfileGoLiveButton";
 import { usePassCancelAcknowledgements } from "@/lib/hooks/usePassCancelAcknowledgements";
 import { showMembershipTabSkeleton } from "@/lib/hooks/unlock/showMembershipTabSkeleton";
 import { buildActivePassCancelKeys } from "@/lib/access/pass-cancel-acknowledgements";
+import { isMembershipCheckoutEnabled } from "@/lib/access/membership-checkout";
 
 const MEMBERSHIP_ERROR_MESSAGES: Record<string, string> = {
   LOCK_NOT_FOUND: "Unable to verify membership. Please try again later.",
@@ -283,16 +284,24 @@ const ProfilePage: NextPage<ProfilePageProps> = ({ targetAddress }) => {
                       cancelledPassKeys={cancelledPassKeys}
                       cancelControlsReady={cancelControlsReady}
                       onPassCancelConfirm={handlePassCancelConfirm}
-                      onRenewScroll={() => {
-                        const element = document.getElementById("membership-renewal-options");
-                        if (element) {
-                          element.scrollIntoView({ behavior: "smooth" });
-                        }
-                      }}
+                      onRenewScroll={
+                        isMembershipCheckoutEnabled()
+                          ? () => {
+                              const element = document.getElementById(
+                                "membership-renewal-options",
+                              );
+                              if (element) {
+                                element.scrollIntoView({ behavior: "smooth" });
+                              }
+                            }
+                          : undefined
+                      }
                     />
 
                     <div id="membership-renewal-options" className="space-y-4 pt-4 border-t">
-                      <h3 className="text-lg font-medium">Buy again or upgrade</h3>
+                      {isMembershipCheckoutEnabled() ? (
+                        <h3 className="text-lg font-medium">Buy again or upgrade</h3>
+                      ) : null}
                       <MembershipHome
                         currentMembershipAddress={primaryMembership.address}
                         onPurchaseSuccess={refetchMembership}

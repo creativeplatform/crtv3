@@ -3,6 +3,8 @@
  * Based on: https://app.unlock-protocol.com/checkout?id=fce0c0fb-2c39-4912-807f-e5f64a9276e0
  */
 
+import { isMembershipCheckoutEnabled } from "@/lib/access/membership-checkout";
+
 const UNLOCK_PAYWALL_CHECKOUT_ID = "fce0c0fb-2c39-4912-807f-e5f64a9276e0";
 const UNLOCK_PAYWALL_BASE_URL = "https://app.unlock-protocol.com/checkout";
 
@@ -53,6 +55,10 @@ export function getUnlockPaywallCheckoutUrl(
     referrerAddress?: `0x${string}`,
     redirectUri?: string,
 ): string {
+    if (!isMembershipCheckoutEnabled()) {
+        return "";
+    }
+
     const params = new URLSearchParams();
     params.set("id", UNLOCK_PAYWALL_CHECKOUT_ID);
 
@@ -144,6 +150,10 @@ export function generateCheckoutUrlWithReferrer(
     referrerAddress: `0x${string}`,
     redirectUri?: string,
 ): string {
+    if (!isMembershipCheckoutEnabled()) {
+        return "";
+    }
+
     // Get the default config and customize it
     const config = getDefaultPaywallConfig();
 

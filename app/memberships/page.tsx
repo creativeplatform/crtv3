@@ -7,6 +7,10 @@ import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoginWithEthereumButton } from "@/components/auth/LoginWithEthereumButton";
 import { getProfileMembershipUrl } from "@/lib/utils/profile-urls";
+import {
+  MEMBERSHIP_CHECKOUT_PAUSED_MESSAGE,
+  isMembershipCheckoutEnabled,
+} from "@/lib/access/membership-checkout";
 
 export default function MembershipsPage() {
   const router = useRouter();
@@ -35,8 +39,9 @@ export default function MembershipsPage() {
     <div className="container mx-auto px-4 py-16 max-w-md text-center space-y-6">
       <h1 className="text-2xl font-bold">Memberships</h1>
       <p className="text-muted-foreground">
-        Connect your wallet to view pricing, purchase, and manage your membership
-        from your profile.
+        {isMembershipCheckoutEnabled()
+          ? "Connect your wallet to view pricing, purchase, and manage your membership from your profile."
+          : `Connect your wallet to view and manage your membership from your profile. ${MEMBERSHIP_CHECKOUT_PAUSED_MESSAGE}`}
       </p>
       <LoginWithEthereumButton />
     </div>
