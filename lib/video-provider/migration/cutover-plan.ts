@@ -71,7 +71,10 @@ export function renderAssetCutoverSql(plan:AssetCutoverPlan,direction:'apply'|'r
  // Excepted rows are allowed to stay on the retired provider, but only in the exact
  // unmapped shape that was reviewed; anything else is an unexpected gap and aborts.
  for(const exception of plan.publishedExceptions){
-  statements.push(`SELECT 1 / CASE WHEN EXISTS(SELECT 1 FROM public.video_assets WHERE id=${exception.videoId} AND asset_id=${sqlString(exception.legacyAssetId)} AND playback_id=${sqlString(exception.legacyPlaybackId)} AND status IN ('published','minted') AND provider IS DISTINCT FROM 'frameworks' AND frameworks_asset_id IS NULL AND frameworks_playback_id IS NULL) THEN 1 ELSE 0 END AS published_exception_guard;`);
+  const legacyAssetId=sqlString(exception.legacyAssetId);
+  statements.push(`SELECT 1 / CASE WHEN EXISTS(SELECT 1 FROM public.video_assets WHERE id=${exception.videoId} AND asset_id=${legacyAssetId} AND playback_id=${sqlString(exception.legacyPlaybackId)} AND status IN ('published','minted') AND provider IS DISTINCT FROM 'frameworks' AND frameworks_asset_id IS NULL AND frameworks_playback_id IS NULL)
+ AND NOT EXISTS(SELECT 1 FROM public.frameworks_asset_imports WHERE livepeer_asset_id=${legacyAssetId}::uuid AND state='ready')
+ THEN 1 ELSE 0 END AS published_exception_guard;`);
  }
  const coveredIds=[...publishedIds,...exceptionIds];
  statements.push(`SELECT 1 / CASE WHEN NOT EXISTS(SELECT 1 FROM public.video_assets WHERE status IN ('published','minted')${coveredIds.length?` AND id NOT IN (${coveredIds.join(',')})`:''}) THEN 1 ELSE 0 END AS published_catalog_guard;`);
@@ -80,7 +83,10 @@ export function renderAssetCutoverSql(plan:AssetCutoverPlan,direction:'apply'|'r
   if(!allowedFields[row.table]?.includes(row.field))throw new Error('Invalid preserved reference column');
   statements.push(`SELECT 1 / CASE WHEN EXISTS(SELECT 1 FROM public.${row.table} WHERE id::text=${sqlString(String(row.id))} AND ${row.field} IS NOT DISTINCT FROM ${sqlString(row.value)}) THEN 1 ELSE 0 END AS preserved_reference_guard;`);
  }
+ const locks=['LOCK TABLE public.video_assets IN SHARE ROW EXCLUSIVE MODE;'];
+ // A row lock cannot protect a ledger entry that has yet to be inserted.
+ if(exceptionIds.length)locks.push('LOCK TABLE public.frameworks_asset_imports IN SHARE MODE;');
  return base.replace('SET LOCAL standard_conforming_strings = on;',
-  'SET LOCAL standard_conforming_strings = on;\nLOCK TABLE public.video_assets IN SHARE ROW EXCLUSIVE MODE;')
+  ['SET LOCAL standard_conforming_strings = on;',...locks].join('\n'))
   .replace(/COMMIT;\n$/,statements.join('\n\n')+'\n\nCOMMIT;\n');
 }

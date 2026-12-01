@@ -137,9 +137,9 @@ Apply inside one transaction, with the catalog guard and the per-exception guard
 psql "$PROD_DB_CONN" --single-transaction -v ON_ERROR_STOP=1 -f cutover-*/apply.sql
 ```
 
-The SQL aborts if any published row is neither remapped nor named, or if a named row is no longer in the
-unmapped shape that was reviewed. Both conditions are checked *inside* the transaction, so an abort
-leaves production untouched.
+The SQL aborts if any published row is neither remapped nor named, if a named row has changed from its
+reviewed unmapped shape, or if its legacy asset has a ready import in the FrameWorks ledger. The
+transaction holds locks against changes to the video catalog and import ledger through commit.
 
 ## Verification after apply
 
