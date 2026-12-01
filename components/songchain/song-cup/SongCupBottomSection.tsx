@@ -75,7 +75,7 @@ function FeedPanel(props: SongCupBottomSectionProps) {
       feedTitle={props.publicFeedTitle ?? "Song Cup club feed"}
       feedDescription={
         props.publicFeedDescription ??
-        "Read the member feed. Join the club on Orb to post and react."
+        "Read the member feed. Join the club on Lens to post and react."
       }
       orbClubUrl={props.orbClubUrl}
       clubLogoUrl="/songchain/song-cup/logo.svg"

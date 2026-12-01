@@ -27,12 +27,28 @@ import type {
   StoryIPAssetStatus,
 } from "@/lib/types/story-protocol";
 import type { Address } from "viem";
+import { verifyWalletAuthArgs, type WalletAuthArgs } from "@/lib/auth/require-wallet";
+import { createServiceClient } from "@/lib/sdk/supabase/service";
 
 /** Build canonical source video URL for IP/license metadata (links back to app video). */
-function getStorySourceVideoUrl(videoAsset: { playback_id?: string }, baseUrl?: string): string {
-  const base = baseUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
-  const playbackId = videoAsset.playback_id ?? "";
-  return playbackId ? `${base.replace(/\/$/, "")}/watch/${playbackId}` : "";
+function getStorySourceVideoUrl(videoAsset: { asset_id: string }): string {
+  const base = process.env.NEXT_PUBLIC_SITE_URL ?? process.env.NEXT_PUBLIC_APP_URL ??
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000");
+  return `${base.replace(/\/$/, "")}/discover/${encodeURIComponent(videoAsset.asset_id)}`;
+}
+
+/** Use the published row for this wallet before metadata storage or a funded transaction. */
+async function loadOwnedStoryVideo(id: number, creatorAddress: Address, auth?: WalletAuthArgs): Promise<VideoAsset> {
+  const { address } = await verifyWalletAuthArgs(auth);
+  if (address !== creatorAddress.toLowerCase() || !Number.isSafeInteger(id) || id < 1) {
+    throw new Error("Video ownership verification failed");
+  }
+  const { data, error } = await createServiceClient().from("video_assets")
+    .select("*").eq("id", id).ilike("creator_id", address)
+    .in("status", ["published", "minted"]).maybeSingle();
+  if (error || !data) throw new Error("Video ownership verification failed");
+  if (data.story_ip_id) throw new Error("This video is already registered on Story Protocol");
+  return { ...data, thumbnailUri: data.thumbnail_url ?? "" } as VideoAsset;
 }
 
 /**
@@ -47,7 +63,8 @@ function getStorySourceVideoUrl(videoAsset: { playback_id?: string }, baseUrl?: 
 export async function registerVideoAsIPAsset(
   videoAsset: VideoAsset,
   creatorAddress: Address,
-  options: StoryIPRegistrationOptions
+  options: StoryIPRegistrationOptions,
+  auth?: WalletAuthArgs,
 ): Promise<StoryIPRegistrationResult> {
   try {
     // Validate inputs
@@ -65,7 +82,7 @@ export async function registerVideoAsIPAsset(
       };
     }
 
-    // Create Story Protocol client
+    videoAsset = await loadOwnedStoryVideo(videoAsset.id, creatorAddress, auth);
     const storyClient = createStoryClient(creatorAddress);
 
     let nftContract: Address;
@@ -102,7 +119,8 @@ export async function registerVideoAsIPAsset(
         ipMetadataURI = uploaded.ipMetadataURI;
         ipMetadataHash = uploaded.ipMetadataHash;
       } catch (uploadError) {
-        console.error("IPA metadata build/upload failed, registering without metadata:", uploadError);
+        console.error("Story IP metadata upload failed:", uploadError);
+        return { success: false, error: "Could not save Story Protocol metadata" };
       }
     }
 
@@ -158,6 +176,7 @@ export async function registerVideoAsIPAsset(
         story_ip_registration_tx: registrationTx,
         story_license_terms_id: licenseTermsId || null,
         story_license_template_id: options.licenseTerms?.templateId || null,
+        metadata_uri: ipMetadataURI,
       });
     } catch (dbError) {
       console.error("Failed to update video asset with Story Protocol data:", dbError);
@@ -266,10 +285,11 @@ export async function attachLicenseTermsToIP(
 export async function mintAndRegisterVideoIP(
   videoAsset: VideoAsset,
   creatorAddress: Address,
-  metadataURI: string,
+  metadataURI: string | undefined,
   collectionName?: string,
   collectionSymbol?: string,
-  licenseTerms?: StoryLicenseTerms
+  licenseTerms?: StoryLicenseTerms,
+  auth?: WalletAuthArgs,
 ): Promise<{
   success: boolean;
   tokenId?: string;
@@ -285,6 +305,24 @@ export async function mintAndRegisterVideoIP(
         success: false,
         error: "Creator address is required",
       };
+    }
+
+    videoAsset = await loadOwnedStoryVideo(videoAsset.id, creatorAddress, auth);
+    // Save metadata before performing any action that can submit a transaction.
+    let metadataURIToUse = metadataURI || videoAsset.metadata_uri || undefined;
+    let metadataHashToUse: string | undefined;
+    if (!metadataURIToUse) {
+      try {
+        const uploaded = await buildAndUploadIpaMetadata(videoAsset, {
+          sourceVideoUrl: licenseTerms?.licenseTermsUri ?? getStorySourceVideoUrl(videoAsset),
+          creatorAddress: creatorAddress,
+        });
+        metadataURIToUse = uploaded.ipMetadataURI;
+        metadataHashToUse = uploaded.ipMetadataHash;
+      } catch (uploadError) {
+        console.error("Story IP metadata upload failed:", uploadError);
+        return { success: false, error: "Could not save Story Protocol metadata" };
+      }
     }
 
     // Create Story Protocol client
@@ -308,22 +346,6 @@ export async function mintAndRegisterVideoIP(
         success: false,
         error: `Collection creation failed: ${collectionError instanceof Error ? collectionError.message : "Unknown error"}`,
       };
-    }
-
-    // Step 2: Build and upload IPA-standard metadata so attestation can run (unless caller provided URI)
-    let metadataURIToUse = metadataURI;
-    let metadataHashToUse: string | undefined;
-    if (!metadataURIToUse) {
-      try {
-        const uploaded = await buildAndUploadIpaMetadata(videoAsset, {
-          sourceVideoUrl: licenseTerms?.licenseTermsUri ?? getStorySourceVideoUrl(videoAsset),
-          creatorAddress: creatorAddress,
-        });
-        metadataURIToUse = uploaded.ipMetadataURI;
-        metadataHashToUse = uploaded.ipMetadataHash;
-      } catch (uploadError) {
-        console.error("IPA metadata build/upload failed, minting without IP metadata:", uploadError);
-      }
     }
 
     // Step 3: Mint NFT and register as IP Asset (with optional license terms)
@@ -405,6 +427,7 @@ export async function mintAndRegisterVideoIP(
         story_ip_registration_tx: result.txHash,
         story_license_terms_id: result.licenseTermsIds?.[0] || null,
         story_license_template_id: licenseTerms?.templateId || null,
+        metadata_uri: metadataURIToUse,
         // Note: We should also update contract_address and token_id
         // This requires updating the updateVideoAssetStoryIPStatus function
       });
@@ -412,7 +435,6 @@ export async function mintAndRegisterVideoIP(
       // Also update the collection address and NFT contract/token info
       // Note: story_collection_address column is added by migration 20250118_add_creator_collections.sql
       // If the migration hasn't been applied, gracefully handle the missing column
-      const { createServiceClient } = await import("@/lib/sdk/supabase/service");
       const supabase = createServiceClient();
       
       const updateData: Record<string, any> = {

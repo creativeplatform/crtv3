@@ -47,7 +47,7 @@ import {
   AccountDropdown,
   type AccountDropdownHandle,
 } from "@/components/account-dropdown/AccountDropdown";
-import { MobileOrbSection } from "@/components/account-dropdown/MobileOrbSection";
+import { MobileLensSection } from "@/components/account-dropdown/MobileLensSection";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { useUnifiedLogout } from "@/hooks/useUnifiedLogout";
 import { shortenAddress } from "@/lib/utils/utils";
@@ -498,7 +498,7 @@ export default function Navbar() {
                         )}
                       </Button>
                     </div>
-                    <MobileOrbSection />
+                    <MobileLensSection />
                   </div>
                 ) : (
                   <div className="pb-4 border-b border-gray-200 dark:border-gray-700">

@@ -7,6 +7,7 @@ interface CreateThumbnailWrapperProps {
   thumbnailUri?: string;
   videoAssetId?: number;
   creatorAddress?: string;
+  onLeave: () => void;
   onComplete: (data: {
     thumbnailUri: string;
     meTokenConfig?: {

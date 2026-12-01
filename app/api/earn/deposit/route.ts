@@ -5,7 +5,6 @@ import { depositToVault } from "@/lib/sdk/privy/earn";
 import { getEarnUsdcBalance } from "@/lib/earn/balance.server";
 import { USDC_TOKEN_DECIMALS } from "@/lib/contracts/USDCToken";
 import { parseUnits } from "viem";
-import type { Address } from "viem";
 
 export async function POST(request: NextRequest) {
   if (!isEarnConfigured()) {
@@ -35,7 +34,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const required = parseUnits(amount, USDC_TOKEN_DECIMALS);
-    const balance = await getEarnUsdcBalance(auth.embeddedWallet.address as Address);
+    const balance = await getEarnUsdcBalance(auth.embeddedWallet.walletId);
 
     if (balance < required) {
       return NextResponse.json(

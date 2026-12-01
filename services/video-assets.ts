@@ -10,7 +10,7 @@ import {
   requireVideoProviderForUploadsAndAssets,
 } from "@/lib/video-provider";
 import type { CollaboratorFormData } from "@/lib/types/splits";
-import type { WalletAuthArgs } from "@/lib/auth/require-wallet";
+import { verifyWalletAuthArgs, type WalletAuthArgs } from "@/lib/auth/require-wallet";
 import { resolveVideoProviderId } from "@/lib/video-provider/config";
 import { updateFrameworksVodAccess } from "@/lib/video-provider/frameworks/vod-access";
 import { filterVideoIdentity } from "@/lib/video-provider/identity-filter";
@@ -18,11 +18,24 @@ import { isVideoAssetId } from "@/lib/video-provider/asset-id";
 
 export async function createVideoAsset(
   data: Omit<VideoAsset, "id" | "created_at" | "updated_at">,
-  collaborators?: CollaboratorFormData[]
+  collaborators: CollaboratorFormData[] | undefined,
+  auth: WalletAuthArgs,
 ) {
   // Use service client to bypass RLS since we're using smart account addresses
   // which don't match Supabase JWT authentication
+  const { address } = await verifyWalletAuthArgs(auth);
+  if (data.creator_id.toLowerCase() !== address || data.status !== "draft") {
+    throw new Error("Upload draft ownership authorization failed");
+  }
   const supabase = createServiceClient();
+  if (resolveVideoProviderId() === "frameworks") {
+    const { data: owner, error } = await supabase.from("frameworks_vod_access")
+      .select("creator_id").eq("asset_id", data.asset_id).eq("playback_id", data.playback_id)
+      .eq("status", "draft").maybeSingle();
+    if (error || owner?.creator_id?.toLowerCase() !== address) {
+      throw new Error("Upload draft ownership authorization failed");
+    }
+  }
 
   // Check if video asset with this asset_id already exists
   const { data: existingAsset } = await supabase
@@ -33,6 +46,9 @@ export async function createVideoAsset(
 
   // If asset already exists, return it instead of creating a duplicate
   if (existingAsset) {
+    if (existingAsset.creator_id?.toLowerCase() !== address || existingAsset.status !== "draft") {
+      throw new Error("Upload draft ownership authorization failed");
+    }
     console.log(`Video asset with asset_id ${data.asset_id} already exists, returning existing asset`);
 
     // Update collaborators if provided and different from existing
@@ -57,10 +73,11 @@ export async function createVideoAsset(
 
       if (needsUpdate) {
         // Delete existing collaborators
-        await supabase
+        const { error: deleteError } = await supabase
           .from('video_collaborators')
           .delete()
           .eq('video_id', existingAsset.id);
+        if (deleteError) throw new Error("Could not save draft collaborators");
 
         // Insert new collaborators
         const collaboratorInserts = collaborators.map((collab, index) => {
@@ -82,9 +99,10 @@ export async function createVideoAsset(
           };
         });
 
-        await supabase
+        const { error: insertError } = await supabase
           .from('video_collaborators')
           .insert(collaboratorInserts);
+        if (insertError) throw new Error("Could not save draft collaborators");
       }
     }
 
@@ -178,7 +196,7 @@ export async function createVideoAsset(
 
     if (collabError) {
       console.error('Failed to store collaborators:', collabError);
-      // Don't throw - video asset is created, collaborators can be added later
+      throw new Error("Could not save draft collaborators");
     }
   }
 
@@ -505,6 +523,7 @@ export async function updateVideoAssetStoryIPStatus(
     story_ip_registration_tx: string;
     story_license_terms_id?: string | null;
     story_license_template_id?: string | null;
+    metadata_uri?: string;
   }
 ) {
   // Use service client to bypass RLS
@@ -519,6 +538,7 @@ export async function updateVideoAssetStoryIPStatus(
       story_ip_registered_at: new Date().toISOString(),
       story_license_terms_id: storyData.story_license_terms_id || null,
       story_license_template_id: storyData.story_license_template_id || null,
+      ...(storyData.metadata_uri ? { metadata_uri: storyData.metadata_uri } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq('id', id)

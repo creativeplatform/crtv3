@@ -17,7 +17,7 @@ import {
 } from "@/lib/songchain/lens-feed";
 import { getLensContractAddressError } from "@/lib/sdk/lens/primitive-id";
 import { useLensOrbWrite } from "@/hooks/useLensOrbWrite";
-import { extractCreatedPostId } from "@/lib/songchain/post-utils";
+import { submitLensOperation } from "@/lib/sdk/lens/operations";
 import { buildLensVideoMetadataFromAsset } from "@/lib/songchain/build-lens-video-metadata";
 import {
   buildLensImageMetadata,
@@ -53,10 +53,10 @@ export function useSongchainPost() {
   const [isPosting, setIsPosting] = useState(false);
   const {
     canWrite,
-    needsOrbReauth,
     getSessionClient,
     promptWriteAccess,
     lensAccount,
+    walletClient,
   } = useLensOrbWrite();
 
   const createPost = useCallback(
@@ -101,11 +101,7 @@ export function useSongchainPost() {
 
       if (!canWrite) {
         promptWriteAccess();
-        toast.info(
-          needsOrbReauth
-            ? "Sign in again with Orb to post on Lens."
-            : "Link your Orb account to post on Lens.",
-        );
+        toast.info("Connect your Lens profile to post on Songchain.");
         return null;
       }
 
@@ -141,6 +137,10 @@ export function useSongchainPost() {
           throw new Error("Failed to upload post metadata");
         }
 
+        if (!walletClient) {
+          throw new Error('Wallet signer not available');
+        }
+
         const result = await post(client, {
           contentUri: uri(uploadResult.url),
           feed: evmAddress(feedAddress),
@@ -150,22 +150,16 @@ export function useSongchainPost() {
           throw new Error(result.error.message);
         }
 
-        const postId = extractCreatedPostId(result.value);
-        if (!postId) {
-          toast.success("Posted to Songchain feed!");
-          await new Promise((r) => setTimeout(r, 2000));
-          return {
-            postId: `unknown-${Date.now()}`,
-            content: trimmed || displayTitle,
-            authorAddress: lensAccount ?? undefined,
-            thumbnailUrl,
-            title: displayTitle,
-          };
+        const submission = await submitLensOperation(client, walletClient, result.value);
+        if (!submission.postId) {
+          toast.info("Post submitted. Check the feed before posting again.");
+          return null;
         }
 
         toast.success("Posted to Songchain feed!");
         return {
-          postId,
+          postId: submission.postId,
+          txHash: submission.txHash,
           content: trimmed || displayTitle,
           authorAddress: lensAccount ?? undefined,
           thumbnailUrl,
@@ -186,8 +180,8 @@ export function useSongchainPost() {
         setIsPosting(false);
       }
     },
-    [canWrite, needsOrbReauth, getSessionClient, promptWriteAccess, lensAccount],
+    [canWrite, getSessionClient, promptWriteAccess, lensAccount, walletClient],
   );
 
-  return { createPost, isPosting, canWrite, needsOrbReauth, promptWriteAccess };
+  return { createPost, isPosting, canWrite, promptWriteAccess };
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { SongchainOrbConnect } from "@/components/songchain/SongchainOrbConnect";
+import { SongchainLensConnect } from "@/components/songchain/SongchainLensConnect";
 import { LensRewardsCard } from "@/components/songchain/LensRewardsCard";
 import { ChonesBanner } from "@/components/chones/ChonesBanner";
 import { ChonesXFollowStrip } from "@/components/chones/ChonesXFollowStrip";
@@ -31,7 +31,7 @@ export function ChonesPageClient({ config: _config }: ChonesPageClientProps) {
       <ChonesXFollowStrip className="mb-10" />
 
       <div className="mb-10 space-y-6">
-        <SongchainOrbConnect />
+        <SongchainLensConnect />
         <LensRewardsCard />
       </div>
 

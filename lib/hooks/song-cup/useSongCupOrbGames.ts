@@ -7,32 +7,42 @@ import type {
   OrbEventGamesResponse,
 } from "@/lib/songchain/song-cup/orb-event-types";
 import { gameHasLivePeriod } from "@/lib/songchain/song-cup/predict-format";
-import { useOrbSession } from "@/lib/hooks/orb/useOrbSession";
 import { logger } from "@/lib/utils/logger";
 
 const LIVE_POLL_MS = 30_000;
 
+export type SongCupGamesError = {
+  /** Public data is still readable; this is a feature-specific upstream issue. */
+  requiresToken: boolean;
+  message: string;
+};
+
 export function useSongCupOrbGames() {
-  const { session } = useOrbSession();
   const [event, setEvent] = useState<OrbFootballEvent | null>(null);
   const [dayGroups, setDayGroups] = useState<OrbEventDayGroup[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SongCupGamesError | null>(null);
 
   const fetchGames = useCallback(async () => {
     setError(null);
     try {
-      const headers: HeadersInit = {};
-      const token = session?.accessToken?.trim();
-      if (token) headers.Authorization = `Bearer ${token}`;
-
       const res = await fetch("/api/song-cup/orb-event/games", {
-        headers,
         cache: "no-store",
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+        const body = await res.json().catch(() => ({}));
+        if (res.status === 401 || body.requiresToken) {
+          setError({
+            requiresToken: true,
+            message:
+              body.error ||
+              "Orb event games require a connected account. Public games are not available right now.",
+          });
+        } else {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        return;
       }
 
       const json = (await res.json()) as OrbEventGamesResponse;
@@ -40,11 +50,14 @@ export function useSongCupOrbGames() {
       setDayGroups(json.data.items ?? []);
     } catch (err) {
       logger.error("[useSongCupOrbGames] fetch failed:", err);
-      setError("Failed to load games");
+      setError({
+        requiresToken: false,
+        message: err instanceof Error ? err.message : "Failed to load games",
+      });
     } finally {
       setIsLoading(false);
     }
-  }, [session?.accessToken]);
+  }, []);
 
   useEffect(() => {
     setIsLoading(true);
@@ -59,12 +72,12 @@ export function useSongCupOrbGames() {
   const shouldPoll = useMemo(() => gameHasLivePeriod(allGames), [allGames]);
 
   useEffect(() => {
-    if (!shouldPoll) return;
+    if (!shouldPoll || error?.requiresToken) return;
     const id = window.setInterval(() => {
       void fetchGames();
     }, LIVE_POLL_MS);
     return () => window.clearInterval(id);
-  }, [shouldPoll, fetchGames]);
+  }, [shouldPoll, fetchGames, error?.requiresToken]);
 
   return {
     event,

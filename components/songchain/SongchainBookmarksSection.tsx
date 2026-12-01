@@ -26,10 +26,10 @@ export function SongchainBookmarksSection({
     return (
       <section className="rounded-lg border border-dashed border-border/60 p-8 text-center">
         <p className="text-muted-foreground mb-4">
-          Sign in with Orb and link your profile to view saved bookmarks.
+          Connect your wallet and link your Lens profile to view saved bookmarks.
         </p>
-        <Button variant="outline" onClick={promptWriteAccess}>
-          Link Orb account
+        <Button size="sm" variant="outline" onClick={promptWriteAccess}>
+          Connect Lens
         </Button>
       </section>
     );

@@ -86,7 +86,7 @@ export function SongchainGroupPanel({ groupId }: SongchainGroupPanelProps) {
     if (!groupId) return;
     if (!canWrite) {
       promptWriteAccess();
-      toast.info('Link your Orb account to join the Songchain group');
+      toast.info('Connect your Lens profile to join the Songchain group');
       return;
     }
 
@@ -150,7 +150,7 @@ export function SongchainGroupPanel({ groupId }: SongchainGroupPanelProps) {
           </div>
           {!canWrite && (
             <p className="mt-4 text-sm text-muted-foreground">
-              Read-only: connect wallet, sign in with Orb, and link your profile to join or post.
+              Read-only: connect your wallet and link your Lens profile to join or post.
             </p>
           )}
         </>

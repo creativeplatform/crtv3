@@ -5,7 +5,9 @@ import { fetchOrbEventGames } from "@/lib/sdk/orb/event-games";
 
 export const runtime = "nodejs";
 
-/** Same-origin proxy for Orb event games (avoids browser CORS to orbapi.xyz). */
+/** Same-origin proxy for Orb event games (avoids browser CORS to orbapi.xyz).
+ *  Public data should work without a token; feature-specific error if upstream requires one.
+ */
 export async function GET(request: NextRequest) {
   const rl = await rateLimiters.standard(request);
   if (rl) return rl;
@@ -22,9 +24,15 @@ export async function GET(request: NextRequest) {
     });
   } catch (error) {
     serverLogger.error("[song-cup/orb-event/games] fetch failed:", error);
+    const message = error instanceof Error ? error.message : "";
+    const requiresToken =
+      /token|unauthorized|401|sign in/i.test(message) && !accessToken;
     return NextResponse.json(
-      { error: "Failed to load event games" },
-      { status: 502 },
+      {
+        error: "Failed to load event games",
+        requiresToken,
+      },
+      { status: requiresToken ? 401 : 502 },
     );
   }
 }

@@ -1,16 +1,13 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
-import { useSmartAccountClient, useUser } from "@/lib/wallet/react";
-import { signLensChallenge } from "@/lib/sdk/lens/account-kit-adapter";
-import { publicClient } from "@/lib/sdk/lens/client";
-import { useOrbSession } from "@/context/OrbSessionContext";
+import { useState, useCallback } from "react";
 import { video, MediaVideoMimeType, MetadataLicenseType } from "@lens-protocol/metadata";
-import { groveService } from "@/lib/sdk/grove/service";
 import { post } from "@lens-protocol/client/actions";
-import { uri, SessionClient, evmAddress } from "@lens-protocol/client";
-import { WalletClient } from "viem";
+import { uri, evmAddress } from "@lens-protocol/client";
+import { groveService } from "@/lib/sdk/grove/service";
+import { useLensSession } from "@/context/LensSessionContext";
 import { toast } from "sonner";
+import { submitLensOperation } from "@/lib/sdk/lens/operations";
 
 export interface CreatePostParams {
   content: string;
@@ -25,71 +22,17 @@ export interface CreatePostParams {
 export interface UseLensReturn {
   isLoggedIn: boolean;
   isPosting: boolean;
-  login: () => Promise<void>;
+  login: () => void;
   createPost: (params: CreatePostParams) => Promise<string | undefined>;
 }
 
 export function useLens(): UseLensReturn {
-  const [sessionClient, setSessionClient] = useState<SessionClient | null>(null);
   const [isPosting, setIsPosting] = useState(false);
-  const { client } = useSmartAccountClient({});
-  const user = useUser();
-  const accountAddress = user?.address;
-  const orb = useOrbSession();
-  const hydrateSessionClientFromWallet = useCallback(async (): Promise<SessionClient | null> => {
-    if (!client || !accountAddress) {
-      toast.error("Please connect your wallet first.");
-      return null;
-    }
+  const { canWrite, walletClient, getSessionClient, openConnectModal } = useLensSession();
 
-    const challengeResult = await publicClient.challenge({
-      onboardingUser: { wallet: accountAddress },
-    });
-
-    if (challengeResult.isErr()) {
-      throw new Error(challengeResult.error.message);
-    }
-
-    const { id, text } = challengeResult.value;
-    const signature = await signLensChallenge(
-      client as unknown as WalletClient,
-      accountAddress,
-      text,
-    );
-
-    const authResult = await publicClient.authenticate({ id, signature });
-    if (authResult.isErr()) {
-      throw new Error(authResult.error.message);
-    }
-
-    const session = authResult.value;
-    setSessionClient(session);
-    return session;
-  }, [client, accountAddress]);
-
-  const login = useCallback(async () => {
-    if (orb.isAuthenticated && orb.session?.accessToken) {
-      try {
-        const synced = await orb.syncSession();
-        if (synced?.accessToken) {
-          toast.success("Lens session synced via Orb");
-          if (accountAddress) {
-            await orb.linkProfile(accountAddress);
-          }
-          return;
-        }
-      } catch (err) {
-        console.error("Orb Lens sync failed:", err);
-      }
-    }
-
-    orb.openLoginModal();
-  }, [orb, accountAddress]);
-
-  useEffect(() => {
-    if (!orb.session?.accessToken) return;
-    orb.syncSession().catch(() => undefined);
-  }, [orb.session?.accessToken, orb.syncSession]);
+  const login = useCallback(() => {
+    openConnectModal();
+  }, [openConnectModal]);
 
   const createPost = useCallback(
     async ({
@@ -100,22 +43,16 @@ export function useLens(): UseLensReturn {
       mimeType = MediaVideoMimeType.MP4,
       feedId,
     }: CreatePostParams) => {
-      let activeClient = sessionClient;
-      if (!activeClient) {
-        activeClient = await hydrateSessionClientFromWallet();
-        if (!activeClient) {
-          if (orb.isAuthenticated) {
-            toast.error(
-              "Connect your smart wallet to post on Lens, or complete Orb sign-in.",
-            );
-            orb.openLoginModal();
-          }
-          return;
-        }
+      if (!canWrite) {
+        openConnectModal();
+        toast.info("Connect your Lens profile to post.");
+        return;
       }
 
       setIsPosting(true);
       try {
+        const client = await getSessionClient();
+
         const metadata = video({
           title,
           content,
@@ -133,7 +70,11 @@ export function useLens(): UseLensReturn {
           throw new Error("Failed to upload post metadata to Grove");
         }
 
-        const result = await post(activeClient, {
+        if (!walletClient) {
+          throw new Error('Wallet signer not available');
+        }
+
+        const result = await post(client, {
           contentUri: uri(uploadResult.url),
           ...(feedId ? { feed: evmAddress(feedId) } : {}),
         });
@@ -142,8 +83,14 @@ export function useLens(): UseLensReturn {
           throw new Error(result.error.message);
         }
 
-        toast.success("Post submitted to Lens!");
-        return "posted";
+        const submission = await submitLensOperation(client, walletClient, result.value);
+        if (!submission.postId) {
+          toast.info("Post submitted. Check the feed before posting again.");
+          return;
+        }
+
+        toast.success("Posted to Lens!");
+        return submission.postId;
       } catch (err: unknown) {
         console.error("Lens Post Error:", err);
         toast.error(
@@ -153,14 +100,11 @@ export function useLens(): UseLensReturn {
         setIsPosting(false);
       }
     },
-    [sessionClient, hydrateSessionClientFromWallet, orb],
+    [canWrite, getSessionClient, openConnectModal, walletClient],
   );
 
-  const isLoggedIn =
-    !!sessionClient || (orb.isAuthenticated && !!orb.session?.accessToken);
-
   return {
-    isLoggedIn,
+    isLoggedIn: canWrite,
     isPosting,
     login,
     createPost,

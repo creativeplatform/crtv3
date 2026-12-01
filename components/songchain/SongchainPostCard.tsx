@@ -573,7 +573,7 @@ export function SongchainPostCard({
               </div>
             ) : (
               <Button size="sm" variant="outline" onClick={promptWriteAccess}>
-                Link Orb to comment
+                Connect Lens to comment
               </Button>
             )}
           </div>

@@ -102,6 +102,12 @@ async function pollForMetadataUri(
   throw new Error("Timed out waiting for metadata_uri");
 }
 
+function formatUploadBytes(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 const FileUpload: React.FC<FileUploadProps> = ({
   onFileSelect,
   onFileUploaded,
@@ -115,7 +121,10 @@ const FileUpload: React.FC<FileUploadProps> = ({
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedUri, setUploadedUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState<number>(0);
+  const [progress, setProgress] = useState(0);
+  const [transfer, setTransfer] = useState<{ sent: number; total: number }>();
+  const [retrying, setRetrying] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
   const [uploadComplete, setUploadComplete] = useState<boolean>(false);
   const [uploadState, setUploadState] = useState<
     "idle" | "loading" | "complete"
@@ -126,6 +135,8 @@ const FileUpload: React.FC<FileUploadProps> = ({
 
   // Use ref to persist asset data across re-renders
   const livepeerAssetRef = useRef<any>(null);
+  const recoveryCallbacks = useRef({ onFileUploaded, onAssetReady });
+  recoveryCallbacks.current = { onFileUploaded, onAssetReady };
 
   // Use Universal Account to get smart account address (SCA), not controller wallet
   const { address, type, loading } = useUniversalAccount();
@@ -136,21 +147,21 @@ const FileUpload: React.FC<FileUploadProps> = ({
     if (uploadState === 'loading' && livepeerAsset?.id) {
       const uploadData = {
         assetId: livepeerAsset.id,
-        progress,
         timestamp: Date.now(),
         metadata: metadata,
         address,
       };
       localStorage.setItem('upload-in-progress', JSON.stringify(uploadData));
       logger.debug('Upload state saved:', uploadData);
-    } else if (uploadState === 'complete' && livepeerAsset?.id) {
+    } else if (livepeerAsset?.id) {
       localStorage.removeItem('upload-in-progress');
-      logger.debug('Upload completed, state cleared');
+      logger.debug('Upload state cleared');
     }
-  }, [uploadState, livepeerAsset, progress, metadata, address]);
+  }, [uploadState, livepeerAsset, metadata, address]);
 
   // Check for interrupted upload on mount and attempt recovery
   useEffect(() => {
+    let canceled = false;
     const checkInterruptedUpload = async () => {
       const savedUpload = localStorage.getItem('upload-in-progress');
       if (savedUpload && address) {
@@ -163,7 +174,8 @@ const FileUpload: React.FC<FileUploadProps> = ({
             toast.info('Checking previous upload status...');
 
             const asset = await getLivepeerAsset(assetId);
-            if (asset) {
+            if (canceled) return;
+            if (asset?.id === assetId) {
               logger.debug('Recovered asset:', asset);
               setLivepeerAsset(asset);
 
@@ -171,12 +183,13 @@ const FileUpload: React.FC<FileUploadProps> = ({
                 setUploadState('complete');
                 setUploadComplete(true);
                 setProgress(100);
+                recoveryCallbacks.current.onFileUploaded(asset.id);
+                recoveryCallbacks.current.onAssetReady?.(asset);
                 toast.success('Previous upload recovered successfully!');
                 localStorage.removeItem('upload-in-progress');
               } else if (asset.status?.phase === 'processing') {
-                setUploadState('loading');
-                setProgress(75);
-                toast.info('Upload is still processing...');
+                localStorage.removeItem('upload-in-progress');
+                toast.info('Your previous upload could not be confirmed. Check Your drafts or select the file again.');
               } else if (asset.status?.phase === 'failed') {
                 toast.error('Previous upload failed. Please try again.');
                 localStorage.removeItem('upload-in-progress');
@@ -193,10 +206,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
       }
     };
 
-    if (!loading && address) {
-      checkInterruptedUpload();
-    }
-  }, [loading, address]);
+    if (!loading && address && !selectedFile) void checkInterruptedUpload();
+    return () => { canceled = true; };
+  }, [loading, address, selectedFile]);
 
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0] || null;
@@ -204,6 +216,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
     // Reset state
     setUploadState("idle");
     setProgress(0);
+    setTransfer(undefined);
+    setRetrying(false);
+    setFinalizing(false);
     setUploadComplete(false);
     setError(null);
 
@@ -237,6 +252,9 @@ const FileUpload: React.FC<FileUploadProps> = ({
     setError(null);
     setUploadState("loading");
     setProgress(0);
+    setTransfer(undefined);
+    setRetrying(false);
+    setFinalizing(false);
 
     const fileToUpload = selectedFile;
 
@@ -328,17 +346,26 @@ const FileUpload: React.FC<FileUploadProps> = ({
         const abortWithTicketOnly = (id: string) =>
           abortFrameworksVodUpload(undefined, id, uploadTicket);
 
+        const transferStarted = performance.now();
         const uploadedParts = await uploadFileViaPresignedParts(
           fileToUpload,
           presignedParts,
           {
             partSize: uploadRequestResult.partSize,
             uploadId,
-            onProgress: setProgress,
+            concurrency: process.env.NEXT_PUBLIC_FRAMEWORKS_UPLOAD_CONCURRENCY === "3" ? 3 : 1,
+            onBytesTransferred: (sent, total) => {
+              setTransfer({ sent, total });
+              setProgress(Math.floor(sent / total * 100));
+            },
+            onRetryChange: setRetrying,
             abortVodUpload: abortWithTicketOnly,
           },
         );
 
+        const finalizationStarted = performance.now();
+        performance.measure("creative-tv:upload-transfer", { start: transferStarted, end: finalizationStarted });
+        setFinalizing(true);
         let completeAuth;
         try {
           completeAuth = walletAuthHeadersToArgs(await getAuthHeaders());
@@ -377,6 +404,10 @@ const FileUpload: React.FC<FileUploadProps> = ({
           return;
         }
 
+        performance.measure("creative-tv:upload-finalization", { start: finalizationStarted });
+        if (uploadRequestResult.asset.id) {
+          performance.mark(`creative-tv:upload-finalized:${uploadRequestResult.asset.id}`);
+        }
         finishSuccessfulUpload({ skipIpfsMetadataPoll: true });
         return;
       }
@@ -411,7 +442,8 @@ const FileUpload: React.FC<FileUploadProps> = ({
           setUploadState("idle");
         },
         onProgress(bytesUploaded, bytesTotal) {
-          const percentage = Math.round((bytesUploaded / bytesTotal) * 100);
+          setTransfer({ sent: bytesUploaded, total: bytesTotal });
+          const percentage = Math.floor((bytesUploaded / bytesTotal) * 100);
           setProgress(percentage);
         },
         onSuccess() {
@@ -491,6 +523,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
               file:mr-2 file:cursor-pointer file:rounded-full file:border-0 file:bg-card file:px-3 file:py-2 file:text-xs 
               sm:file:mr-4 sm:file:px-4 sm:file:text-sm file:font-semibold file:text-[#EC407A] hover:file:bg-accent"
               data-testid="file-upload-input"
+              disabled={uploadState === "loading"}
               onChange={handleFileChange}
             />
             <div className="mt-2 space-y-1">
@@ -538,6 +571,7 @@ const FileUpload: React.FC<FileUploadProps> = ({
                 ) : (
                   <div className="w-full max-w-md space-y-2">
                     <Progress
+                      aria-label="Video upload progress"
                       value={progress}
                       max={100}
                       className="h-2 w-full overflow-hidden rounded-full bg-muted"
@@ -547,11 +581,17 @@ const FileUpload: React.FC<FileUploadProps> = ({
                         style={{ width: `${progress}%` }}
                       />
                     </Progress>
-                    <p className="text-center text-xs text-muted-foreground sm:text-sm">
-                      {uploadState === "complete"
-                        ? "Upload Complete!"
-                        : `${progress}% uploaded`}
+                    <p role="status" className="text-center text-sm text-muted-foreground">
+                      {uploadState === "complete" ? "Upload Complete!"
+                        : finalizing ? "Finalizing upload…"
+                        : retrying ? "Retrying an interrupted part…"
+                        : transfer ? "Uploading video…" : "Preparing upload…"}
                     </p>
+                    {uploadState === "loading" && transfer && !finalizing && (
+                      <p className="text-center text-xs tabular-nums text-muted-foreground">
+                        {formatUploadBytes(transfer.sent)} / {formatUploadBytes(transfer.total)} · {progress}%
+                      </p>
+                    )}
                   </div>
                 )}
               </div>

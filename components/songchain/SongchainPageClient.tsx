@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { SongchainOrbConnect } from "@/components/songchain/SongchainOrbConnect";
+import { SongchainLensConnect } from "@/components/songchain/SongchainLensConnect";
 import { SongchainLensAdvancedTooltip } from "@/components/songchain/SongchainLensAdvancedTooltip";
 import { LensRewardsCard } from "@/components/songchain/LensRewardsCard";
 // import { HallidayOnramp } from "@/components/songchain/HallidayOnramp";
@@ -30,14 +30,14 @@ export function SongchainPageClient({ config }: SongchainPageClientProps) {
         <div className="relative z-10 max-w-2xl">
           <p className="mb-2 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-violet-300">
             <Music2 className="h-4 w-4" aria-hidden />
-            Channel · Lens · Orb
+            Channel · Lens
           </p>
           <h1 className="text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
             Songchain
           </h1>
           <p className="mt-3 text-violet-50/95">
             A music channel on Creative TV — join events, explore feeds, and connect
-            your Orb account to participate.
+            your Lens profile to participate.
           </p>
           <div className="mt-3">
             <SongchainLensAdvancedTooltip />
@@ -46,7 +46,7 @@ export function SongchainPageClient({ config }: SongchainPageClientProps) {
       </header>
 
       <div className="mb-10 space-y-6">
-        <SongchainOrbConnect />
+        <SongchainLensConnect />
         <LensRewardsCard />
         {/* TODO: Re-enable when Halliday supports Lens GHO on production
         <HallidayOnramp

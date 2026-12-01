@@ -4,6 +4,7 @@ import { withBotId } from "botid/next/config";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
+const { HTML_LIMITED_BOT_UA_RE } = require("next/dist/shared/lib/router/utils/html-bots");
 
 const withPWA = createPWA({
   dest: "public",
@@ -13,6 +14,8 @@ const withPWA = createPWA({
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Preserve Next's crawler list and include Apple clients that only read the HTML head.
+  htmlLimitedBots: new RegExp(`${HTML_LIMITED_BOT_UA_RE.source}|LinkPresentation`, HTML_LIMITED_BOT_UA_RE.flags),
   // Optimize memory usage in development
   transpilePackages: ['@privy-io/react-auth', '@privy-io/alchemy-migration'],
   experimental: {

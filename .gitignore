@@ -88,3 +88,9 @@ livepeer-studio-inventory*.json
 livepeer-studio-inventory*.csv
 livepeer-archive*/
 frameworks-id-map*.json
+
+# Cutover windows hold production dumps and catalog extracts — never commit them.
+# These are evidence artefacts, kept outside the repository, not source.
+cutover-*/
+*.dump
+*.dump.gz

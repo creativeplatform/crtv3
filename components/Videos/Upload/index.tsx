@@ -1,7 +1,7 @@
 "use client";
 
 import { useForm } from "react-hook-form";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FaExclamationTriangle } from "react-icons/fa";
 
@@ -14,12 +14,15 @@ import CreateDetailsAndUpload from "@/components/Videos/Upload/CreateDetailsAndU
 import CreateThumbnailWrapper from "@/components/Videos/Upload/CreateThumbnailWrapper";
 import { CreateDetailsAndUploadSkeleton } from "@/components/Videos/Upload/CreateDetailsAndUploadSkeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import type { VideoAsset } from "@/lib/types/video-asset";
 import type { TVideoMetaForm } from "@/components/Videos/Upload/Create-info";
 import { useWalletAuth } from "@/lib/auth/useWalletAuth";
 import { walletAuthHeadersToArgs } from "@/lib/auth/require-wallet";
 import { updateVideoAsset } from "@/services/video-assets";
 import { createVideoAsset } from "@/services/video-assets";
-import type { VideoAsset } from "@/lib/types/video-asset";
+import { getUploadDraft, type UploadDraft } from "@/services/upload-drafts";
+import UploadDrafts from "./UploadDrafts";
+import { Button } from "@/components/ui/button";
 
 import { useUniversalAccount } from "@/lib/hooks/accountkit/useUniversalAccount";
 import { getLivepeerAsset } from "@/app/api/livepeer/assetUploadActions";
@@ -29,28 +32,64 @@ import { createSplitForVideo } from "@/services/splits";
 import { logger } from "@/lib/utils/logger";
 import { UploadCaptionsNotice } from "@/components/Videos/Upload/UploadCaptionsNotice";
 
-const HookMultiStepForm = () => {
-  const [activeStep, setActiveStep] = useState(1);
+const HookMultiStepForm = ({ uploadPath, draftId }: { uploadPath: string; draftId?: number }) => {
   const [erroredInputName, setErroredInputName] = useState("");
 
   const methods = useForm<StepperFormValues>({
     mode: "onTouched",
   });
 
-  const [metadata, setMetadata] = useState<TVideoMetaForm>();
-  const [livepeerAsset, setLivepeerAsset] = useState<Asset>();
-  const [thumbnailUri, setThumbnailUri] = useState<string>();
-  const [dbAssetId, setDbAssetId] = useState<number | null>(null);
-  const [videoAsset, setVideoAsset] = useState<VideoAsset | null>(null);
+  const [videoAsset, setVideoAsset] = useState<UploadDraft | null>(null);
+  const [hasCollaborators, setHasCollaborators] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const saving = useRef(false);
+  const [resumeError, setResumeError] = useState(false);
+  const [resumeAttempt, setResumeAttempt] = useState(0);
   const [creatorMeToken, setCreatorMeToken] = useState<string | null>(null);
 
   const { handleUploadSuccess } = useAutoDeployContentCoin();
 
-  const { address, type, loading } = useUniversalAccount();
+  const { address, loading } = useUniversalAccount();
   const { client: smartAccountClient } = useSmartAccountClient({ type: 'MultiOwnerModularAccount' });
 
   const router = useRouter();
-  const { getAuthHeaders } = useWalletAuth();
+  const { getAuthHeaders, isReady: walletReady } = useWalletAuth();
+  const getAuth = useRef(getAuthHeaders);
+  getAuth.current = getAuthHeaders;
+  const activeDraft = videoAsset?.creator_id.toLowerCase() === address?.toLowerCase()
+    && (!draftId || videoAsset?.id === draftId) ? videoAsset : null;
+  const activeDraftId = activeDraft?.id;
+
+  useEffect(() => {
+    if (!draftId || activeDraftId === draftId || !address || !walletReady || loading) return;
+    const requestedDraft = draftId;
+    let current = true;
+    setResumeError(false);
+    async function resume() {
+      try {
+        const auth = walletAuthHeadersToArgs(await getAuth.current());
+        const result = await getUploadDraft(auth, requestedDraft);
+        if (!current) return;
+        if (!result || result.draft.creator_id.toLowerCase() !== address?.toLowerCase()) {
+          setResumeError(true);
+          return;
+        }
+        setVideoAsset(result.draft);
+        setHasCollaborators(result.hasCollaborators);
+        setCreatorMeToken(result.draft.creator_metoken_id);
+      } catch {
+        if (current) setResumeError(true);
+      }
+    }
+    void resume();
+    return () => { current = false; };
+  }, [draftId, activeDraftId, address, walletReady, loading, resumeAttempt]);
+
+  function leaveDraft() {
+    setResumeError(false);
+    setVideoAsset(null);
+    router.replace(uploadPath, { scroll: false });
+  }
 
   const {
     formState: { errors },
@@ -74,27 +113,23 @@ const HookMultiStepForm = () => {
       return;
     }
 
-    setMetadata(data);
-    setLivepeerAsset(asset);
+    if (!address || saving.current) return;
+    saving.current = true;
+    setIsSaving(true);
 
     // Fetch creator's MeToken
     let creatorMeTokenId: string | null = null;
-    if (address) {
-      try {
-        const meTokenResponse = await fetch(`/api/metokens?owner=${address}`);
-        const meTokenResult = await meTokenResponse.json();
-
-        if (meTokenResult.data && meTokenResult.data.id) {
-          creatorMeTokenId = meTokenResult.data.id;
-          setCreatorMeToken(creatorMeTokenId);
-        }
-      } catch (error) {
-        logger.debug('MeToken lookup skipped');
-      }
+    try {
+      const meTokenResponse = await fetch(`/api/metokens?owner=${address}`);
+      const meTokenResult = await meTokenResponse.json();
+      creatorMeTokenId = meTokenResult.data?.id || null;
+    } catch {
+      logger.debug("MeToken lookup skipped");
     }
 
     // Create Video Asset in DB
     try {
+      const auth = walletAuthHeadersToArgs(await getAuthHeaders());
       const dbAsset = await createVideoAsset({
         title: data.title,
         asset_id: asset.id,
@@ -132,20 +167,24 @@ const HookMultiStepForm = () => {
         story_license_template_id: null,
         splits_address: null,
         livepeer_attestation_id: null,
-      }, data.collaborators);
+      }, data.collaborators, auth);
 
-      logger.debug('Video asset created in DB:', dbAsset);
-      setVideoAsset(dbAsset as VideoAsset);
-      setActiveStep(2); // Move to Thumbnail step
+      setVideoAsset(dbAsset as UploadDraft);
+      setCreatorMeToken(dbAsset.creator_metoken_id);
+      setHasCollaborators(Boolean(data.collaborators?.length));
+      router.replace(`${uploadPath}?draft=${dbAsset.id}`, { scroll: false });
     } catch (error) {
       logger.error('Failed to create video asset in DB:', error);
       toast.error("Failed to save video data. Please try again.");
+    } finally {
+      saving.current = false;
+      setIsSaving(false);
     }
   };
 
   return (
     <>
-      <StepperIndicator activeStep={activeStep} />
+      <StepperIndicator activeStep={activeDraft || draftId ? 2 : 1} />
       {errors.root?.formError && (
         <Alert variant="destructive" className="mt-[28px]">
           <FaExclamationTriangle className="h-4 w-4" />
@@ -154,24 +193,32 @@ const HookMultiStepForm = () => {
         </Alert>
       )}
 
-      {/* Step 1: Details & Upload */}
-      {activeStep === 1 && (
-        loading ? (
-          <CreateDetailsAndUploadSkeleton />
-        ) : (
-          <CreateDetailsAndUpload onPressNext={handleStep1Submit} />
-        )
-      )}
+      {!activeDraft && (loading ? <CreateDetailsAndUploadSkeleton /> : draftId ? (
+        <section className="mx-auto my-4 max-w-4xl space-y-3 rounded-lg border bg-card p-4">
+          <p role="status">{resumeError
+            ? "Couldn’t open this draft. It may have been published or belong to another wallet."
+            : walletReady ? "Opening your saved draft…" : "Connect your creator wallet to open this draft."}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={leaveDraft}>Back to uploads</Button>
+            {resumeError && <Button type="button" onClick={() => setResumeAttempt(attempt => attempt + 1)}>Retry</Button>}
+          </div>
+        </section>
+      ) : (
+        <>
+          <UploadDrafts uploadPath={uploadPath} />
+          <CreateDetailsAndUpload onPressNext={handleStep1Submit} isSaving={isSaving} />
+        </>
+      ))}
 
-      {/* Step 2: Create Thumbnail (Formerly Step 3) */}
-      {activeStep === 2 && livepeerAsset?.id && (
+      {activeDraft && (
         <>
         <UploadCaptionsNotice />
         <CreateThumbnailWrapper
-          livePeerAssetId={livepeerAsset.id}
-          thumbnailUri={thumbnailUri}
-          videoAssetId={videoAsset?.id}
+          key={activeDraft.id}
+          livePeerAssetId={activeDraft.asset_id}
+          videoAssetId={activeDraft.id}
           creatorAddress={address || undefined}
+          onLeave={leaveDraft}
           onComplete={async (data: {
             thumbnailUri: string;
             meTokenConfig?: {
@@ -193,8 +240,6 @@ const HookMultiStepForm = () => {
             };
             livepeerAttestationId?: string;
           }) => {
-            setThumbnailUri(data.thumbnailUri);
-
             // If a new MeToken was created in this step, update our local state and the video asset
             let finalMeTokenId = creatorMeToken;
             if (data.createdMeToken?.id) {
@@ -226,11 +271,6 @@ const HookMultiStepForm = () => {
               }
             }
 
-            if (!livepeerAsset || !metadata) {
-              toast.error("Missing asset metadata. Please try again.");
-              return;
-            }
-
             if (!address) {
               toast.error("Wallet address is required.");
               return;
@@ -242,7 +282,7 @@ const HookMultiStepForm = () => {
               return;
             }
 
-            const latestAsset = await getLivepeerAsset(livepeerAsset.id);
+            const latestAsset = await getLivepeerAsset(activeDraft.asset_id);
 
             // Helper for timeouts
             const withTimeout = <T,>(promise: Promise<T>, ms: number, fallbackValue?: T): Promise<T | undefined> => {
@@ -257,9 +297,6 @@ const HookMultiStepForm = () => {
 
             if (videoAsset && smartAccountClient) {
               try {
-                // Check if video has collaborators by checking if metadata had collaborators
-                const hasCollaborators = metadata?.collaborators && metadata.collaborators.length > 0;
-
                 if (hasCollaborators) {
                   toast.info("Creating revenue split contract...");
                   // 15s timeout for splits
@@ -297,6 +334,7 @@ const HookMultiStepForm = () => {
 
             // --- PUBLISH LOGIC (Atomic Update with Split Address) ---
             // This is critical, no timeout wrapper here (or a long one if needed), but usually DB updates are fast
+            const publishAuth = walletAuthHeadersToArgs(await getAuthHeaders());
             const updatedAsset = await updateVideoAsset(videoAsset.id, {
               thumbnailUri: data.thumbnailUri,
               status: "published",
@@ -304,9 +342,129 @@ const HookMultiStepForm = () => {
               requires_metoken: data.meTokenConfig?.requireMeToken || false,
               metoken_price: data.meTokenConfig?.priceInMeToken || null,
               splits_address: splitsAddress, // Include split address in atomic update
-            }, walletAuthHeadersToArgs(await getAuthHeaders()));
+            }, publishAuth);
 
             toast.success("Video uploaded and published successfully!");
+
+            if (data.storyConfig?.registerIP && address) {
+              try {
+                const metadataURI = latestAsset?.storage?.ipfs?.nftMetadata?.url;
+                const sourceVideoUrl = updatedAsset?.asset_id
+                  ? `${window.location.origin}/discover/${encodeURIComponent(updatedAsset.asset_id)}`
+                  : undefined;
+
+                // Check if user already minted an NFT via NFTMintingStep
+                if (data.nftMintResult?.tokenId && data.nftMintResult?.contractAddress) {
+                  // User already minted an NFT - register the existing NFT on Story Protocol
+                  logger.debug("Using existing NFT for Story Protocol registration:", data.nftMintResult);
+
+                  // First, update the video asset with the NFT info
+                  await updateVideoAsset(videoAsset.id, {
+                    contract_address: data.nftMintResult.contractAddress,
+                    token_id: data.nftMintResult.tokenId,
+                    metadata_uri: metadataURI,
+                  });
+
+                  // Then register the existing NFT as an IP Asset
+                  toast.info("Registering existing NFT as IP Asset on Story Protocol...");
+                  const { registerVideoAsIPAsset } = await import("@/services/story-protocol");
+
+                  const registrationResult = await registerVideoAsIPAsset(
+                    {
+                      ...updatedAsset,
+                      contract_address: data.nftMintResult.contractAddress,
+                      token_id: data.nftMintResult.tokenId,
+                      metadata_uri: metadataURI,
+                    } as VideoAsset,
+                    address as `0x${string}`,
+                    {
+                      registerIP: true,
+                      licenseTerms: data.storyConfig?.licenseTerms,
+                      metadataURI: metadataURI,
+                      sourceVideoUrl,
+                    },
+                    publishAuth,
+                  );
+
+                  if (registrationResult.success) {
+                    toast.success("IP registered on Story Protocol!", {
+                      description: registrationResult.ipId
+                        ? `IP ID: ${registrationResult.ipId} | Token ID: ${data.nftMintResult.tokenId}`
+                        : undefined,
+                    });
+                  } else {
+                    toast.error(`Story Protocol registration failed: ${registrationResult.error}`);
+                  }
+                } else {
+                  // No existing NFT - mint and register on Story Protocol in one transaction
+                  toast.info("Minting NFT and registering IP on Story Protocol...");
+                  const { mintAndRegisterVideoIP } = await import("@/services/story-protocol");
+                  const licenseTermsWithUri = data.storyConfig?.licenseTerms
+                    ? {
+                        ...data.storyConfig.licenseTerms,
+                        licenseTermsUri:
+                          data.storyConfig.licenseTerms.licenseTermsUri ?? sourceVideoUrl,
+                      }
+                    : undefined;
+                  const mintResult = await mintAndRegisterVideoIP(
+                    updatedAsset as VideoAsset,
+                    address as `0x${string}`,
+                    metadataURI,
+                    undefined, // collectionName - will use default
+                    undefined, // collectionSymbol - will use default
+                    licenseTermsWithUri,
+                    publishAuth,
+                  );
+
+                  if (mintResult.success && mintResult.collectionAddress && mintResult.tokenId) {
+                    // Set royalty recipient to split contract if available
+                    const splitsAddress = updatedAsset?.splits_address
+                      ? (updatedAsset.splits_address as `0x${string}`)
+                      : undefined;
+
+                    if (splitsAddress && smartAccountClient) {
+                      try {
+                        const { setTokenRoyaltyToSplit } = await import("@/lib/sdk/nft/royalty-service");
+                        toast.info("Setting royalties to split contract...");
+
+                        const royaltyResult = await setTokenRoyaltyToSplit(
+                          smartAccountClient,
+                          mintResult.collectionAddress,
+                          mintResult.tokenId,
+                          splitsAddress,
+                          500 // Default 5% royalty
+                        );
+
+                        if (royaltyResult.success && royaltyResult.txHash) {
+                          logger.debug("Royalty set to split contract:", royaltyResult.txHash);
+                        } else {
+                          logger.warn("Failed to set royalty to split:", royaltyResult.error);
+                          toast.warning("Failed to set royalties to split contract", {
+                            description: royaltyResult.error || "You can set this manually later",
+                          });
+                        }
+                      } catch (royaltyError) {
+                        logger.error("Error setting royalty to split:", royaltyError);
+                        toast.warning("Error setting royalties to split contract", {
+                          description: "You can set this manually later",
+                        });
+                      }
+                    }
+
+                    toast.success("NFT minted and IP registered on Story Protocol!", {
+                      description: mintResult.ipId
+                        ? `IP ID: ${mintResult.ipId} | Token ID: ${mintResult.tokenId}`
+                        : undefined,
+                    });
+                  } else {
+                    toast.error(`Story Protocol mint and register failed: ${mintResult.error}`);
+                  }
+                }
+              } catch (storyError) {
+                logger.error("Story Protocol registration error:", storyError);
+                toast.error("Your video is published. Story Protocol registration failed.");
+              }
+            }
 
             // Navigate to Discover so the user can see their published video.
             // Wrapped defensively: the video is already live, so a navigation
@@ -316,157 +474,6 @@ const HookMultiStepForm = () => {
               router.replace("/discover");
             } catch (navError) {
               logger.error("Navigation to /discover failed:", navError);
-            }
-
-            // --- STORY PROTOCOL IP REGISTRATION ---
-            if (data.storyConfig?.registerIP && address) {
-              // Non-blocking async operation (mostly)
-              // We await it but with timeout to ensure we don't hang forever
-              (async () => {
-                try {
-                  const metadataURI = latestAsset?.storage?.ipfs?.nftMetadata?.url;
-
-                  if (!metadataURI) {
-                    toast.warning("Story Protocol registration skipped", {
-                      description: "Video metadata URI is required for IP registration. Please ensure the video has been processed and metadata is available.",
-                      duration: 8000,
-                    });
-                    logger.warn("Story Protocol registration skipped: No metadata URI available");
-                  } else {
-                    // Check if user already minted an NFT via NFTMintingStep
-                    if (data.nftMintResult?.tokenId && data.nftMintResult?.contractAddress) {
-                      // User already minted an NFT - register the existing NFT on Story Protocol
-                      logger.debug("Using existing NFT for Story Protocol registration:", data.nftMintResult);
-
-                      // First, update the video asset with the NFT info
-                      await updateVideoAsset(videoAsset.id, {
-                        contract_address: data.nftMintResult.contractAddress,
-                        token_id: data.nftMintResult.tokenId,
-                        metadata_uri: metadataURI,
-                      });
-
-                      // Then register the existing NFT as an IP Asset
-                      toast.info("Registering existing NFT as IP Asset on Story Protocol...");
-                      const { registerVideoAsIPAsset } = await import("@/services/story-protocol");
-
-                      const sourceVideoUrl =
-                        typeof window !== "undefined" && updatedAsset?.playback_id
-                          ? `${window.location.origin}/watch/${updatedAsset.playback_id}`
-                          : undefined;
-                      // 20s timeout for registration
-                      const registrationResult = await withTimeout(
-                        registerVideoAsIPAsset(
-                          {
-                            ...updatedAsset,
-                            contract_address: data.nftMintResult.contractAddress,
-                            token_id: data.nftMintResult.tokenId,
-                            metadata_uri: metadataURI,
-                          } as VideoAsset,
-                          address as `0x${string}`,
-                          {
-                            registerIP: true,
-                            licenseTerms: data.storyConfig?.licenseTerms,
-                            metadataURI: metadataURI,
-                            sourceVideoUrl,
-                          }
-                        ),
-                        20000
-                      );
-
-                      if (registrationResult && registrationResult.success) {
-                        toast.success("IP registered on Story Protocol!", {
-                          description: registrationResult.ipId
-                            ? `IP ID: ${registrationResult.ipId} | Token ID: ${data.nftMintResult.tokenId}`
-                            : undefined,
-                        });
-                      } else if (!registrationResult) {
-                        toast.warning("Story Protocol registration timed out (background)");
-                      } else {
-                        toast.error(`Story Protocol registration failed: ${registrationResult.error}`);
-                      }
-                    } else {
-                      // No existing NFT - mint and register on Story Protocol in one transaction
-                      toast.info("Minting NFT and registering IP on Story Protocol...");
-                      const { mintAndRegisterVideoIP } = await import("@/services/story-protocol");
-                      const sourceVideoUrl =
-                        typeof window !== "undefined" && updatedAsset?.playback_id
-                          ? `${window.location.origin}/watch/${updatedAsset.playback_id}`
-                          : undefined;
-                      const licenseTermsWithUri = data.storyConfig?.licenseTerms
-                        ? {
-                            ...data.storyConfig.licenseTerms,
-                            licenseTermsUri:
-                              data.storyConfig.licenseTerms.licenseTermsUri ?? sourceVideoUrl,
-                          }
-                        : undefined;
-                      // 25s timeout for mint & register
-                      const mintResult = await withTimeout(
-                        mintAndRegisterVideoIP(
-                          updatedAsset as VideoAsset,
-                          address as `0x${string}`,
-                          metadataURI,
-                          undefined, // collectionName - will use default
-                          undefined, // collectionSymbol - will use default
-                          licenseTermsWithUri
-                        ),
-                        25000
-                      );
-
-                      if (mintResult && mintResult.success && mintResult.collectionAddress && mintResult.tokenId) {
-                        // Set royalty recipient to split contract if available
-                        const splitsAddress = updatedAsset?.splits_address
-                          ? (updatedAsset.splits_address as `0x${string}`)
-                          : undefined;
-
-                        if (splitsAddress && smartAccountClient) {
-                          try {
-                            const { setTokenRoyaltyToSplit } = await import("@/lib/sdk/nft/royalty-service");
-                            toast.info("Setting royalties to split contract...");
-
-                            const royaltyResult = await setTokenRoyaltyToSplit(
-                              smartAccountClient,
-                              mintResult.collectionAddress,
-                              mintResult.tokenId,
-                              splitsAddress,
-                              500 // Default 5% royalty
-                            );
-
-                            if (royaltyResult.success && royaltyResult.txHash) {
-                              logger.debug("Royalty set to split contract:", royaltyResult.txHash);
-                            } else {
-                              logger.warn("Failed to set royalty to split:", royaltyResult.error);
-                              toast.warning("Failed to set royalties to split contract", {
-                                description: royaltyResult.error || "You can set this manually later",
-                              });
-                            }
-                          } catch (royaltyError) {
-                            logger.error("Error setting royalty to split:", royaltyError);
-                            toast.warning("Error setting royalties to split contract", {
-                              description: "You can set this manually later",
-                            });
-                          }
-                        }
-
-                        toast.success("NFT minted and IP registered on Story Protocol!", {
-                          description: mintResult.ipId
-                            ? `IP ID: ${mintResult.ipId} | Token ID: ${mintResult.tokenId}`
-                            : undefined,
-                        });
-                      } else if (!mintResult) {
-                        toast.warning("Story Protocol minting timed out (background)");
-                      } else {
-                        toast.error(`Story Protocol mint and register failed: ${mintResult.error}`);
-                      }
-                    }
-                  }
-                } catch (storyError) {
-                  logger.error("Story Protocol registration error:", storyError);
-                  toast.error("Failed to register IP on Story Protocol. You can try again later.");
-                }
-              })(); // Execute as side effect slightly decoupled, OR keep awaited but limited by timeout above
-              // Note: I kept it awaited effectively by putting logic inside.
-              // To truly unblock navigation, we can remove the 'await' before the IIFE if we want it completely background,
-              // but usually user wants to see the result. The timeout provides the safety.
             }
 
             // --- AUTO DEPLOY CONTENT COIN (optional, non-blocking) ---

@@ -9,12 +9,7 @@ import { groveService } from "@/lib/sdk/grove/service";
 import { ORB_POLL_ACTION_ADDRESS } from "@/lib/sdk/orb/polls/constants";
 import { getOrbPollCreateParams } from "@/lib/sdk/orb/polls/params";
 import { SONG_CUP_CLUB_FEED_ID } from "@/lib/songchain/events";
-import { extractCreatedPostId } from "@/lib/songchain/post-utils";
-import {
-  clearStaleOrbSessionIfNeeded,
-  isIncompleteOrbSessionError,
-} from "@/lib/sdk/orb/session-errors";
-import { formatOrbAuthError } from "@/lib/sdk/orb/format-auth-error";
+import { submitLensOperation } from "@/lib/sdk/lens/operations";
 import { toast } from "sonner";
 
 const MAX_POLL_DURATION_SEC = 7 * 24 * 60 * 60;
@@ -37,7 +32,7 @@ function resolvePollEndTimestamp(endsAt?: string | null): number {
 }
 
 export function useSongCupOrbPollCreate() {
-  const { canWrite, needsOrbReauth, getSessionClient, promptWriteAccess } = useLensOrbWrite();
+  const { canWrite, getSessionClient, promptWriteAccess, walletClient } = useLensOrbWrite();
   const [isCreating, setIsCreating] = useState(false);
 
   const createPollPost = useCallback(
@@ -49,11 +44,7 @@ export function useSongCupOrbPollCreate() {
     }: CreateSongCupPollInput): Promise<string | null> => {
       if (!canWrite) {
         promptWriteAccess();
-        toast.info(
-          needsOrbReauth
-            ? "Sign in again with Orb to create polls on Lens."
-            : "Link your Orb account to create polls.",
-        );
+        toast.info("Connect your Lens profile to create polls.");
         return null;
       }
 
@@ -96,31 +87,23 @@ export function useSongCupOrbPollCreate() {
           throw new Error(result.error.message);
         }
 
-        const createdId = extractCreatedPostId(result.value);
-        if (!createdId) {
-          toast.success("Poll submitted — indexing may take a moment");
-          return null;
+        const submission = await submitLensOperation(client, walletClient ?? undefined, result.value);
+        if (!submission.postId) {
+          toast.info("Poll submitted. Check the feed before creating it again.");
         }
-
-        return createdId;
+        return submission.postId;
       } catch (err) {
-        const cleared = clearStaleOrbSessionIfNeeded(err);
-        if (cleared || isIncompleteOrbSessionError(err)) {
-          promptWriteAccess();
-        }
         toast.error(
-          isIncompleteOrbSessionError(err)
-            ? formatOrbAuthError(err)
-            : err instanceof Error
-              ? err.message
-              : "Could not create poll",
+          err instanceof Error
+            ? err.message
+            : "Could not create poll",
         );
         return null;
       } finally {
         setIsCreating(false);
       }
     },
-    [canWrite, needsOrbReauth, getSessionClient, promptWriteAccess],
+    [canWrite, getSessionClient, promptWriteAccess, walletClient],
   );
 
   return { createPollPost, isCreating, canWrite, promptWriteAccess };

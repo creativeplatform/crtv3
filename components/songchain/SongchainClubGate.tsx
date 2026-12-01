@@ -18,7 +18,7 @@ type SongchainClubGateProps = {
 export function SongchainClubGate({
   membership,
   title = "Members-only club feed",
-  description = "Join this Orb club on Lens to read and post in the member feed.",
+  description = "Join this Lens club to read and post in the member feed.",
   orbClubUrl,
 }: SongchainClubGateProps) {
   const {
@@ -104,7 +104,7 @@ export function SongchainClubGate({
 
         {!canWrite && (
           <p className="mt-4 text-xs text-muted-foreground sm:text-sm">
-            Connect your wallet, sign in with Orb above, and link your Lens profile to join.
+            Connect your wallet and link your Lens profile above to join.
           </p>
         )}
 

@@ -3,7 +3,7 @@ import { getVideoAssetByPlaybackId } from "@/services/video-assets";
 import { getTokenMarketData } from "@/lib/services/market";
 import {
   getVideoOgImageUrl,
-  VIDEO_OG_IMAGE,
+  DEFAULT_VIDEO_OG_IMAGE_ALT,
 } from "@/lib/utils/og-image";
 import WatchClient from "./WatchClient";
 
@@ -40,10 +40,7 @@ export async function generateMetadata(
         const ogImageUrl = getVideoOgImageUrl({ playbackId });
         const ogImage = {
             url: ogImageUrl,
-            width: VIDEO_OG_IMAGE.width,
-            height: VIDEO_OG_IMAGE.height,
-            alt: title || VIDEO_OG_IMAGE.alt,
-            type: VIDEO_OG_IMAGE.type,
+            alt: title || DEFAULT_VIDEO_OG_IMAGE_ALT,
         };
 
         if (tokenAddress) {

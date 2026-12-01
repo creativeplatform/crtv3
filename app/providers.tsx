@@ -24,9 +24,8 @@ import { RadixProvider } from "@/components/ui/radix-provider";
 import { cleanupExistingIframes } from "@/components/IframeCleanup";
 import { WalletReadyGuard } from "@/components/auth/WalletReadyGuard";
 import { AuthErrorMonitor } from "@/components/auth/AuthErrorMonitor";
-import { OrbSessionProvider } from "@/context/OrbSessionContext";
-import { OrbLoginModal } from "@/components/auth/OrbLoginModal";
-import { OrbLinkingOverlay } from "@/components/auth/OrbLinkingOverlay";
+import { LensSessionProvider } from "@/context/LensSessionContext";
+import { ConnectLensModal } from "@/components/auth/ConnectLensModal";
 import NoSSR from "@/components/NoSSR";
 import { MembershipProvider } from "@/lib/context/MembershipContext";
 import { LivepeerAiFeatureProvider } from "@/context/LivepeerAiFeatureContext";
@@ -103,12 +102,11 @@ export const Providers = (
                                 <MembershipProvider>
                                   <WalletReadyGuard>
                                     <AuthErrorMonitor />
-                                    <OrbSessionProvider>
+                                    <LensSessionProvider>
                                       {props.children}
-                                      <OrbLoginModal />
-                                      <OrbLinkingOverlay />
+                                      <ConnectLensModal />
                                       <Toaster position="top-right" richColors />
-                                    </OrbSessionProvider>
+                                    </LensSessionProvider>
                                   </WalletReadyGuard>
                                 </MembershipProvider>
                                 </LivepeerAiFeatureProvider>

@@ -24,9 +24,10 @@ import { VIDEO_GENRES } from "@/lib/constants/video-genres";
 
 type CreateDetailsAndUploadProps = {
     onPressNext: (formData: TVideoMetaForm, livepeerAsset: Asset) => void;
+    isSaving?: boolean;
 };
 
-const CreateDetailsAndUpload = ({ onPressNext }: CreateDetailsAndUploadProps) => {
+const CreateDetailsAndUpload = ({ onPressNext, isSaving }: CreateDetailsAndUploadProps) => {
     const [livepeerAsset, setLivepeerAsset] = useState<Asset | null>(null);
     const [uploadedAssetId, setUploadedAssetId] = useState<string | null>(null);
 
@@ -186,10 +187,10 @@ const CreateDetailsAndUpload = ({ onPressNext }: CreateDetailsAndUploadProps) =>
             <div className="mt-8 flex justify-end">
                 <Button
                     size="lg"
-                    disabled={!canProceed}
+                    disabled={!canProceed || isSaving}
                     onClick={form.handleSubmit(onSubmit)}
                 >
-                    Create & Continue
+                    {isSaving ? "Saving draft…" : "Create & Continue"}
                 </Button>
             </div>
         </div >

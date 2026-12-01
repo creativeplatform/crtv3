@@ -283,7 +283,7 @@ export function SongCupSubmitPanel({ className }: SongCupSubmitPanelProps) {
                   className={fieldClass}
                 />
                 {handleFromAuth && (
-                  <p className={cn("text-[11px]", songCupMuted)}>Linked from your Orb account</p>
+                  <p className={cn("text-[11px]", songCupMuted)}>Linked from your Lens profile</p>
                 )}
               </div>
 
