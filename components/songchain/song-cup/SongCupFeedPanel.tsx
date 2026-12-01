@@ -36,7 +36,7 @@ export function SongCupFeedPanel({
   groupId,
   graphId,
   feedTitle = "Song Cup club feed",
-  feedDescription = "Read the member feed. Join the club on Orb to post and react.",
+  feedDescription = "Read the member feed. Join the club on Lens to post and react.",
   orbClubUrl,
   placeholder,
   clubLogoUrl,

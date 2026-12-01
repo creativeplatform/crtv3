@@ -295,21 +295,3 @@ export function shouldSkipLinkPreview(
 
   return false;
 }
-
-export function extractCreatedPostId(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null;
-  const root = value as Record<string, unknown>;
-
-  if (typeof root.id === 'string' && root.id.length > 0) return root.id;
-
-  const post = root.post;
-  if (post && typeof post === 'object') {
-    const id = (post as Record<string, unknown>).id;
-    if (typeof id === 'string' && id.length > 0) return id;
-  }
-
-  const hash = root.hash ?? root.txHash;
-  if (typeof hash === 'string' && hash.length > 0) return hash;
-
-  return null;
-}

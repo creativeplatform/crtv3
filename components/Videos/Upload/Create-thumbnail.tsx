@@ -1,21 +1,16 @@
 "use client";
-import {
-  getLivepeerAsset,
-  getLivepeerPlaybackInfo,
-} from "@/app/api/livepeer/assetUploadActions";
+import { getLivepeerAsset } from "@/app/api/livepeer/assetUploadActions";
 import { Player } from "@/components/Player/Player";
 import { Button } from "@/components/ui/button";
-import { Src } from "@livepeer/react";
-import { getSrc } from "@livepeer/react/external";
-import { Asset, PlaybackInfo } from "livepeer/models/components";
-import { useRouter } from "next/navigation";
-import { useEffect, useState, useCallback } from "react";
-import { useInterval } from "@/lib/hooks/useInterval";
+import type { Src } from "@livepeer/react";
+import { getDetailPlaybackSource, PlaybackAuthorizationError } from "@/lib/hooks/livepeer/useDetailPlaybackSources";
+import type { Asset } from "livepeer/models/components";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { useWalletAuth } from "@/lib/auth/useWalletAuth";
+import { LoaderCircle } from "lucide-react";
 import CreateThumbnailForm from "./CreateThumbnailForm";
 import { toast } from "sonner";
 import { logger } from "@/lib/utils/logger";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Progress } from "@/components/ui/progress";
 
 type CreateThumbnailProps = {
   livePeerAssetId: string | undefined;
@@ -23,6 +18,7 @@ type CreateThumbnailProps = {
   videoAssetId?: number;
   creatorAddress?: string;
   metadataURI?: string;
+  onLeave: () => void;
   onComplete: (data: {
     thumbnailUri: string;
     meTokenConfig?: {
@@ -51,12 +47,17 @@ export default function CreateThumbnail({
   videoAssetId,
   creatorAddress,
   metadataURI,
+  onLeave,
   onComplete,
 }: CreateThumbnailProps) {
-  const router = useRouter();
   const [livepeerAssetData, setLivepeerAssetData] = useState<Asset>();
-  const [livepeerPlaybackData, setLivepeerPlaybackData] =
-    useState<PlaybackInfo>();
+  const [lastCheckedAt, setLastCheckedAt] = useState<Date>();
+  const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const [preview, setPreview] = useState<{ state: "loading" | "verify" | "failed" } | { state: "ready"; sources: Src[] }>({ state: "loading" });
+  const [previewAttempt, setPreviewAttempt] = useState(0);
+  const walletAuth = useWalletAuth();
+  const walletAuthRef = useRef(walletAuth);
+  walletAuthRef.current = walletAuth;
   const [selectedThumbnail, setSelectedThumbnail] = useState<string>();
   const [meTokenConfig, setMeTokenConfig] = useState<{
     requireMeToken: boolean;
@@ -78,144 +79,95 @@ export default function CreateThumbnail({
 
   const [isPublishing, setIsPublishing] = useState(false);
 
-  // Log component initialization
+  const phase = livepeerAssetData?.status?.phase;
+  const playbackId = phase === "ready" ? livepeerAssetData?.playbackId : undefined;
+
   useEffect(() => {
-    logger.debug('✅ CreateThumbnail mounted with asset ID:', livePeerAssetId);
+    if (!livePeerAssetId) return;
+    let active = true;
+    let inFlight = false;
+    let terminal = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function checkStatus() {
+      if (!active || inFlight || terminal || !livePeerAssetId) return;
+      clearTimeout(timer);
+      inFlight = true;
+      try {
+        const asset = await getLivepeerAsset(livePeerAssetId);
+        if (!asset?.status?.phase) throw new Error("Video status unavailable");
+        if (!active) return;
+        setLivepeerAssetData(asset);
+        setLastCheckedAt(new Date());
+        setStatusUnavailable(false);
+        terminal = asset.status.phase === "ready" || asset.status.phase === "failed";
+        const finalizedMark = `creative-tv:upload-finalized:${livePeerAssetId}`;
+        if (terminal && performance.getEntriesByName(finalizedMark, "mark").length) {
+          if (asset.status.phase === "ready") {
+            performance.measure("creative-tv:upload-processing", { start: finalizedMark });
+          }
+          performance.clearMarks(finalizedMark);
+        }
+      } catch {
+        if (active) setStatusUnavailable(true);
+      } finally {
+        inFlight = false;
+        if (active && !terminal && !document.hidden) timer = setTimeout(checkStatus, 5_000);
+      }
+    }
+
+    function checkOnReturn() {
+      if (!document.hidden) void checkStatus();
+      else clearTimeout(timer);
+    }
+
+    void checkStatus();
+    document.addEventListener("visibilitychange", checkOnReturn);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", checkOnReturn);
+    };
   }, [livePeerAssetId]);
 
-  useInterval(
-    () => {
-      if (livePeerAssetId) {
-        getLivepeerAsset(livePeerAssetId)
-          .then((data) => {
-            if (!data) {
-              logger.error('No asset data returned for ID:', livePeerAssetId);
-              toast.error("Failed to retrieve video information. Please refresh the page.");
-              return;
-            }
-
-            logger.debug('Livepeer asset status:', {
-              assetId: livePeerAssetId,
-              phase: data?.status?.phase,
-              progress: data?.status?.progress,
-              errorMessage: data?.status?.errorMessage,
-              updatedAt: data?.status?.updatedAt,
-              hasPlaybackId: !!data?.playbackId,
-            });
-
-            setLivepeerAssetData(data);
-
-            if (data?.status?.phase === "failed") {
-              logger.error('Transcoding failed. Full asset data:', JSON.stringify(data, null, 2));
-              const errorMsg = data.status.errorMessage || "Unknown error during video processing";
-
-              // Check if it's a codec/container error
-              const isCodecError = errorMsg.toLowerCase().includes('codec') ||
-                errorMsg.toLowerCase().includes('container');
-
-              if (isCodecError) {
-                toast.error(
-                  "Video format not supported",
-                  {
-                    duration: 15000,
-                    description: "Your video file uses an unsupported codec. Please convert it to H.264 or H.265 codec in an MP4 container. Tools like HandBrake or FFmpeg can help convert your video."
-                  }
-                );
-              } else {
-                toast.error(
-                  `Video transcoding failed: ${errorMsg}`,
-                  {
-                    duration: 10000,
-                    description: "Please try uploading your video again or contact support."
-                  }
-                );
-              }
-              return false;
-            }
-
-            if (data?.status?.phase === "ready") {
-              toast.success("Video is ready!", { duration: 2000 });
-            }
-          })
-          .catch((e) => {
-            logger.error("Error retrieving livepeer asset:", {
-              assetId: livePeerAssetId,
-              error: e?.message,
-              stack: e?.stack,
-            });
-            toast.error(
-              e?.message || "Error retrieving video status. Please refresh the page.",
-              { duration: 5000 }
-            );
-          });
-      } else {
-        logger.warn('No livePeerAssetId provided to polling interval');
-      }
-    },
-    livepeerAssetData?.status?.phase !== "ready" &&
-      livepeerAssetData?.status?.phase !== "failed"
-      ? 5000
-      : null
-  );
-
-  // Initial fetch on mount
   useEffect(() => {
-    if (livePeerAssetId && !livepeerAssetData) {
-      logger.debug('Initial fetch for asset:', livePeerAssetId);
-      getLivepeerAsset(livePeerAssetId)
-        .then((data) => {
-          if (data) {
-            logger.debug('Initial asset data fetched:', {
-              phase: data?.status?.phase,
-              progress: data?.status?.progress,
-            });
-            setLivepeerAssetData(data);
-          }
-        })
-        .catch((e) => {
-          logger.error("Error on initial asset fetch:", e);
-          toast.error(
-            "Failed to load video information. Please check if the video was uploaded successfully.",
-            { duration: 5000 }
-          );
+    if (!playbackId) return;
+    const previewPlaybackId = playbackId;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      setPreview({ state: "failed" });
+      controller.abort();
+    }, 35_000);
+
+    async function loadPreview() {
+      setPreview({ state: "loading" });
+      try {
+        const auth = walletAuthRef.current;
+        const headers = previewAttempt ? await auth.getAuthHeaders() : auth.getCachedAuthHeaders();
+        if (controller.signal.aborted) return;
+        const sources = await getDetailPlaybackSource(previewPlaybackId, {
+          authHeaders: headers ?? undefined,
+          signal: controller.signal,
         });
-    }
-  }, [livePeerAssetId, livepeerAssetData]);
-
-  useEffect(() => {
-    if (
-      livepeerAssetData?.status?.phase === "ready" &&
-      livepeerAssetData.playbackId
-    ) {
-      getLivepeerPlaybackInfo(livepeerAssetData.playbackId).then((data) => {
-        setLivepeerPlaybackData(data);
-      });
-    }
-  }, [livepeerAssetData]);
-
-  const handleBack = () => {
-    router.back();
-  };
-
-  const handleComplete = (thumbnailUri: string) => {
-    if (!livepeerAssetData) {
-      toast.error("Video data not found. Please try again.");
-      return;
+        if (!sources?.length) throw new Error("Playback preview missing a source");
+        if (!controller.signal.aborted) setPreview({ state: "ready", sources });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setPreview({ state: error instanceof PlaybackAuthorizationError && !previewAttempt ? "verify" : "failed" });
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
-    // Validate thumbnail URI is not empty
-    if (!thumbnailUri || thumbnailUri.trim() === "") {
-      toast.error("Please select a thumbnail before publishing.");
-      return;
-    }
+    void loadPreview();
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [playbackId, previewAttempt]);
 
-    setSelectedThumbnail(thumbnailUri);
-    // Use the parameter directly instead of state to avoid stale state issues
-    onComplete({
-      thumbnailUri: thumbnailUri,
-      meTokenConfig: meTokenConfig,
-    });
-  };
+  const handlePreviewStalled = useCallback(() => setPreview({ state: "failed" }), []);
 
   const handleSubmit = async () => {
     // Require thumbnail selection for better UX and to avoid breaking downstream code
@@ -269,83 +221,70 @@ export default function CreateThumbnail({
       {/* Asset ID is guaranteed to exist when this component renders */}
       {livePeerAssetId && (
         <>
-          <div className="my-4">
-            <h3 className="text-lg">
-              Video Transcoding: {livepeerAssetData?.status?.phase ? String(livepeerAssetData.status.phase) : "Loading..."}
-            </h3>
-            {!livepeerAssetData && (
-              <p className="text-sm text-muted-foreground mt-2">
-                Fetching video information...
+          <div className="my-4 rounded-lg border bg-card p-4">
+            <div role="status">
+              <h3 className="flex items-center gap-2 font-semibold">
+                {phase !== "ready" && phase !== "failed" && (
+                  <LoaderCircle aria-hidden className="h-4 w-4 motion-safe:animate-spin" />
+                )}
+                {phase === "ready" ? "Video ready" : phase === "failed" ? "Video processing failed"
+                  : statusUnavailable ? "Checking again…" : "Preparing your video"}
+              </h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {phase === "failed"
+                  ? livepeerAssetData?.status?.errorMessage || "FrameWorks could not process this file. Try a new upload."
+                  : phase === "ready"
+                    ? "Your upload is saved. Choose a thumbnail when you’re ready to publish."
+                    : "Your upload is saved. You can leave while your video is being prepared."}
+              </p>
+            </div>
+            {lastCheckedAt && phase !== "ready" && phase !== "failed" && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                Last checked at {lastCheckedAt.toLocaleTimeString()}
               </p>
             )}
-
-            {/* Show detailed error message and help for failed transcoding */}
-            {livepeerAssetData?.status?.phase === "failed" && (
-              <div className="my-6 p-6 bg-destructive/10 border border-destructive/20 rounded-lg">
-                <h3 className="text-lg font-semibold text-destructive mb-3">
-                  ❌ Video Processing Failed
-                </h3>
-                <p className="text-sm text-destructive/90 mb-4">
-                  <strong>Error:</strong> {livepeerAssetData.status.errorMessage}
-                </p>
-                <div className="bg-card p-4 rounded border border-border mb-4">
-                  <p className="text-sm text-foreground mb-2">
-                    <strong>How to fix this:</strong>
-                  </p>
-                  <ol className="text-sm text-muted-foreground space-y-2 list-decimal list-inside">
-                    <li>Convert your video to <strong>H.264</strong> or <strong>H.265</strong> codec</li>
-                    <li>Save it in <strong>MP4</strong> container format</li>
-                    <li>Use free tools like <a href="https://handbrake.fr/" target="_blank" rel="noopener noreferrer" className="text-primary underline hover:text-primary/80">HandBrake</a> or FFmpeg</li>
-                    <li>Re-upload your converted video</li>
-                  </ol>
-                  <div className="mt-3 p-3 bg-accent rounded border border-border">
-                    <p className="text-xs text-foreground">
-                      💡 <strong>Quick HandBrake settings:</strong> Use the &quot;Fast 1080p30&quot; preset with H.264 codec
-                    </p>
-                  </div>
-                </div>
-                <Button onClick={handleBack} variant="default" className="w-full sm:w-auto">
-                  ← Go Back and Upload a Different Video
-                </Button>
-              </div>
+            {phase !== "ready" && (
+              <Button type="button" variant="outline" className="mt-3" onClick={onLeave}>
+                {phase === "failed" ? "Back to uploads" : "Leave and finish later"}
+              </Button>
             )}
-            {livepeerAssetData?.status?.phase !== "ready" &&
-              livepeerAssetData?.status?.phase !== "failed" &&
-              typeof livepeerAssetData?.status?.progress === "number" && (
-                <div className="mt-4">
-                  <Progress
-                    value={
-                      livepeerAssetData.status.progress > 1
-                        ? livepeerAssetData.status.progress
-                        : livepeerAssetData.status.progress * 100
-                    }
+          </div>
+
+          {phase === "ready" && (
+            <div className="my-6">
+              {preview.state === "ready" ? (
+                <>
+                  <Player
+                    title={livepeerAssetData?.name || "Video preview"}
+                    assetId={livepeerAssetData?.id}
+                    src={preview.sources}
+                    autoPlay={false}
+                    lowLatency={false}
+                    onStalled={handlePreviewStalled}
                   />
-                  <div className="text-center text-sm mt-1 text-muted-foreground">
-                    {Math.round(
-                      livepeerAssetData.status.progress > 1
-                        ? livepeerAssetData.status.progress
-                        : livepeerAssetData.status.progress * 100
-                    )}
-                    %
-                  </div>
+                  <Button type="button" variant="ghost" size="sm" className="mt-2" onClick={() => setPreviewAttempt(attempt => attempt + 1)}>
+                    Reload preview
+                  </Button>
+                </>
+              ) : (
+                <div className="flex min-h-36 flex-col items-center justify-center gap-3 rounded-lg border p-5 text-center">
+                  <p role="status" className="text-sm text-muted-foreground">
+                    {preview.state === "verify" ? "Verify your wallet to play this private preview."
+                      : preview.state === "failed" || !playbackId
+                        ? "Your video is saved, but the preview couldn’t play."
+                        : "Loading your private preview…"}
+                  </p>
+                  {playbackId && preview.state !== "loading" && (
+                    <Button type="button" variant="outline" onClick={() => setPreviewAttempt(attempt => attempt + 1)}>
+                      {preview.state === "verify" ? "Verify and load preview" : "Retry preview"}
+                    </Button>
+                  )}
                 </div>
               )}
-          </div>
-          {livepeerAssetData?.status?.phase !== "ready" && (
-            <div className="my-6">
-              <Skeleton className="w-full aspect-video rounded-lg" />
-            </div>
-          )}
-          {livepeerAssetData?.status?.phase === "ready" && livepeerPlaybackData && (
-            <div className="my-6">
-              <Player
-                title={livepeerAssetData.name}
-                assetId={livepeerAssetData.id}
-                src={getSrc(livepeerPlaybackData) as Src[]}
-              />
             </div>
           )}
 
+          {phase === "ready" && <>
           <div className="my-5">
             <div className="mx-auto my-4">
               <h3 className="text-xl font-bold">Generate a Thumbnail</h3>
@@ -376,13 +315,13 @@ export default function CreateThumbnail({
 
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full px-4">
             <Button
-              disabled={livepeerAssetData?.status?.phase === "processing"}
-              onClick={handleBack}
+              disabled={isPublishing}
+              onClick={onLeave}
               variant="outline"
               className="w-full sm:w-auto min-w-[120px] touch-manipulation"
               style={{ WebkitTapHighlightColor: 'transparent' }}
             >
-              Back
+              Leave and finish later
             </Button>
             <Button
               disabled={
@@ -405,6 +344,7 @@ export default function CreateThumbnail({
               )}
             </Button>
           </div>
+          </>}
         </>
       )}
     </div>

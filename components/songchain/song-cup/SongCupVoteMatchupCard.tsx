@@ -60,7 +60,7 @@ export function SongCupVoteMatchupCard({
   const handleVote = async (choice: SongCupVoteChoice) => {
     if (needsOrbForVote && !canWrite) {
       promptWriteAccess();
-      toast.error("Link your Orb account to vote on Lens");
+      toast.error("Connect your Lens profile to vote on Lens");
       return;
     }
     if (!needsOrbForVote && !walletConnected) {

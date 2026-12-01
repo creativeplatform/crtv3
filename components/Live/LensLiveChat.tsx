@@ -17,6 +17,7 @@ import { publicClient } from "@/lib/sdk/lens/client";
 import { groveService } from "@/lib/sdk/grove/service";
 import { useLensOrbWrite } from "@/hooks/useLensOrbWrite";
 import { clearStaleOrbSessionIfNeeded } from "@/lib/sdk/orb/session-errors";
+import { submitLensOperation } from "@/lib/sdk/lens/operations";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -104,6 +105,7 @@ export function LensLiveChat({
     promptWriteAccess,
     getSessionClient,
     lensAccount,
+    walletClient,
   } = useLensOrbWrite();
 
   const loadComments = useCallback(async () => {
@@ -147,7 +149,7 @@ export function LensLiveChat({
 
     if (!canWrite) {
       promptWriteAccess();
-      toast.info("Link Orb / Lens to chat on this live stream.");
+      toast.info("Connect your Lens profile to chat on this live stream.");
       return;
     }
 
@@ -159,6 +161,10 @@ export function LensLiveChat({
       if (!upload.success || !upload.url) {
         throw new Error("Failed to upload message metadata");
       }
+      if (!walletClient) {
+        throw new Error('Wallet signer not available');
+      }
+
       const result = await createLensPost(client, {
         contentUri: uri(upload.url),
         commentOn: { post: postId(lensPostId) },
@@ -166,7 +172,10 @@ export function LensLiveChat({
       if (result.isErr()) {
         throw new Error(result.error.message);
       }
-      setMessage("");
+
+      await submitLensOperation(client, walletClient, result.value);
+
+      setMessage('');
       void loadComments();
     } catch (err) {
       clearStaleOrbSessionIfNeeded(err);
@@ -203,7 +212,7 @@ export function LensLiveChat({
                   <TooltipContent className="max-w-xs text-left">
                     Activating chat posts a public “going live” announcement on
                     Lens. Viewer messages become comments on that post — anyone
-                    on Orb/Lens can discover and join the conversation.
+                    on Lens can discover and join the conversation.
                   </TooltipContent>
                 </Tooltip>
               </TooltipProvider>
@@ -224,8 +233,8 @@ export function LensLiveChat({
                   <span className="font-medium text-foreground">
                     {streamName?.trim() || "this stream"}
                   </span>
-                  . Viewers chat by commenting — visible on Creative TV and Orb.
-                  You need Orb linked to your wallet.
+                  . Viewers chat by commenting — visible on Creative TV and Lens.
+                  You need a Lens profile connected to your wallet.
                 </p>
                 <ol className="text-xs text-muted-foreground list-decimal list-inside space-y-1">
                   <li>Review the going-live message below</li>
@@ -328,7 +337,7 @@ export function LensLiveChat({
               variant="outline"
               onClick={() => promptWriteAccess()}
             >
-              Connect Orb to chat
+              Connect Lens to chat
             </Button>
           ) : (
             <>

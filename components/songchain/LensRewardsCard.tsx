@@ -39,7 +39,7 @@ export function LensRewardsCard() {
             <p className="text-violet-800 dark:text-violet-200">
               {hasRewards
                 ? `You've earned ${totalGho} GHO from Lens Smart Token Distributions.`
-                : "Connect and use your Orb account on Lens to become eligible for GHO rewards."}
+                : "Connect and use your Lens profile to become eligible for GHO rewards."}
             </p>
             {ghoRewards.length > 0 && (
               <p className="mt-1 text-xs text-violet-700 dark:text-violet-300">

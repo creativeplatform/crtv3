@@ -5,8 +5,32 @@ import { LIVEPEER_NOT_CONFIGURED } from '@/lib/sdk/livepeer/studioAuth';
 import { serverLogger } from '@/lib/utils/logger';
 import { handleSignJwt } from './sign-jwt-handler';
 import { resolveAuthorizedFrameworksHlsUrl } from '@/lib/video-provider/frameworks/resolve-playback';
+import { isVideoAssetId } from '@/lib/video-provider/asset-id';
 
 const ethereumAddressRegex = /^0x[a-fA-F0-9]{40}$/;
+
+/**
+ * The failures these branches expect are wrapped by their resolvers in fixed messages. Anything else is an
+ * unforeseen exception whose text is not ours: log a fixed reason instead of passing it through, so a future
+ * change upstream cannot leak a URL, a database detail or a token into production logs.
+ */
+const knownPlaybackFailures = new Set([
+  'Invalid playback identity',
+  'Playback alias lookup unavailable',
+  'FrameWorks playback authorization unavailable',
+  'FrameWorks playback routing unavailable',
+  'Unreviewed FrameWorks playback destination',
+]);
+
+function playbackFailureReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : '';
+  return knownPlaybackFailures.has(message) ? message : 'unexpected playback failure';
+}
+
+/** Only a value that is structurally a video asset id may be logged — never arbitrary query text. */
+function loggablePlaybackId(value: string): string | null {
+  return isVideoAssetId(value) ? value : null;
+}
 
 /**
  * Shared implementation used by both the public platform API route
@@ -48,7 +72,18 @@ export async function handlePlaybackInfo(request: NextRequest): Promise<NextResp
     let canonicalPlaybackId = playbackId;
     if (provider.id === 'frameworks') {
       try { canonicalPlaybackId = await resolveFrameworksPlaybackAlias(playbackId); }
-      catch { return NextResponse.json({ error: 'Playback lookup unavailable' }, { status: 503 }); }
+      catch (error) {
+        // Log the branch and its cause: this 503 is intermittent in production (#500), so a response body alone
+        // cannot be diagnosed after the fact. The requested id is logged only when it is structurally a video
+        // asset id — the resolver rejects arbitrary query text, including URLs, and that text must not reach logs.
+        const requested = loggablePlaybackId(playbackId);
+        serverLogger.error('[frameworks playback] alias lookup failed', {
+          playbackId: requested,
+          invalidPlaybackId: requested === null,
+          reason: playbackFailureReason(error),
+        });
+        return NextResponse.json({ error: 'Playback lookup unavailable' }, { status: 503 });
+      }
     }
     // Reuse the same owner/publication/MeToken checks as the explicit token endpoint.
     // This is an in-process call, not an HTTP request or an authorization bypass.
@@ -62,6 +97,10 @@ export async function handlePlaybackInfo(request: NextRequest): Promise<NextResp
       if (!authorization.ok) return authorization;
       const result = await authorization.json();
       if (typeof result.token !== 'string' || !result.token) {
+        serverLogger.error('[frameworks playback] viewer token unavailable', {
+          playbackId: loggablePlaybackId(canonicalPlaybackId),
+          signJwtStatus: authorization.status,
+        });
         return NextResponse.json({ error: 'Playback authorization unavailable' }, { status: 503 });
       }
       viewerToken = result.token;
@@ -98,7 +137,14 @@ export async function handlePlaybackInfo(request: NextRequest): Promise<NextResp
               origin: new URL(request.url).origin,
             })
           : undefined;
-      } catch {
+      } catch (error) {
+        // The sub-cause of a routing failure was previously discarded here, which is why three production 503s
+        // could not be attributed to a branch (#500). Fixed reason only: the resolver wraps its own failures, and
+        // anything else must not pass its text through — the resolved URL carries the viewer token.
+        serverLogger.error('[frameworks playback] hls resolution failed', {
+          playbackId: loggablePlaybackId(canonicalPlaybackId),
+          reason: playbackFailureReason(error),
+        });
         return NextResponse.json({ error: 'Playback routing unavailable', code: 'PLAYBACK_ROUTING_UNAVAILABLE' }, {
           status: 503, headers: { 'Cache-Control': 'private, no-store' },
         });

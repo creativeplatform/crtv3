@@ -72,12 +72,12 @@ export function Player(props: PlayerProps) {
   } = props;
 
   const [controlsVisible, setControlsVisible] = useState(true);
-  const fadeTimeoutRef = useRef<NodeJS.Timeout>();
+  const fadeTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const containerRef = useRef<HTMLDivElement>(null);
   const { currentPlayingId, setCurrentPlayingId } = useVideo();
   const playerId = useRef(Math.random().toString(36).substring(7)).current;
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const stalledTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const stalledTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hasPlayedRef = useRef(false);
   const [activeAnnotations, setActiveAnnotations] = useState<ShoppableAnnotation[]>(
     []
@@ -177,7 +177,6 @@ export function Player(props: PlayerProps) {
     videoRef.current = video;
 
     const handlePlay = () => {
-      markPlaybackStarted();
       setCurrentPlayingId(assetId || playerId);
       onPlay?.();
     };
@@ -244,13 +243,10 @@ export function Player(props: PlayerProps) {
     resetFadeTimeout();
   };
 
-  // Log the src array for debugging
-  logger.debug("[Player] src array:", src);
-
   const isInvalidSrc = !src || !Array.isArray(src) || src.length === 0;
 
   if (isInvalidSrc) {
-    logger.error("[Player] No valid video source provided:", src);
+    logger.error("[Player] No valid video source provided");
     return (
       <div className="flex h-64 w-full items-center justify-center bg-gray-900 md:h-96">
         <p className="text-lg font-medium text-white">

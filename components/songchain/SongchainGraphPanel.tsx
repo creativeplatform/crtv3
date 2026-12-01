@@ -187,7 +187,7 @@ export function SongchainGraphPanel({ graphId, groupId }: SongchainGraphPanelPro
           ) : (
             <p className="text-sm text-muted-foreground flex items-center gap-2">
               <UserPlus className="h-4 w-4 shrink-0" />
-              Connect Orb and link your profile to follow on this graph.
+              Connect your Lens profile to follow on this graph.
             </p>
           )}
         </>
@@ -259,7 +259,7 @@ export function SongchainFollowButton({
   const toggle = async () => {
     if (!canWrite) {
       promptWriteAccess();
-      toast.info("Connect Orb to follow on the Creative graph");
+      toast.info("Connect your Lens profile to follow on the Creative graph");
       return;
     }
     setPending(true);

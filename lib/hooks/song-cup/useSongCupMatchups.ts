@@ -17,7 +17,6 @@ import { orbPollToTally, orbPollUserChoice } from "@/lib/sdk/orb/polls/tally";
 import type { OrbPollVotersData } from "@/lib/sdk/orb/polls/types";
 import { useSongCupOrbPollVote } from "@/lib/hooks/song-cup/useSongCupOrbPollVote";
 import { useSongCupOrbPollCreate } from "@/lib/hooks/song-cup/useSongCupOrbPollCreate";
-import { useOrbSession } from "@/lib/hooks/orb/useOrbSession";
 import { logger } from "@/lib/utils/logger";
 
 export type SongCupMatchupWithVotes = SongCupMatchup & {
@@ -38,19 +37,11 @@ function filterMatchups(
   return matchups.filter((m) => m.status === filter);
 }
 
-async function fetchPollResults(
-  pollPostId: string,
-  accessToken?: string | null,
-): Promise<OrbPollVotersData | null> {
+async function fetchPollResults(pollPostId: string): Promise<OrbPollVotersData | null> {
   try {
-    const headers: HeadersInit = { "Content-Type": "application/json" };
-    if (accessToken?.trim()) {
-      headers.Authorization = `Bearer ${accessToken.trim()}`;
-    }
-
     const res = await fetch("/api/song-cup/orb-polls/get-voters", {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: pollPostId, limit: 25 }),
       cache: "no-store",
     });
@@ -68,7 +59,6 @@ export function useSongCupMatchups(
   walletAddress: string | null,
   filter: SongCupMatchupFilter = "all",
 ) {
-  const { session } = useOrbSession();
   const { voteOnPoll } = useSongCupOrbPollVote();
   const { createPollPost } = useSongCupOrbPollCreate();
 
@@ -89,10 +79,9 @@ export function useSongCupMatchups(
         return;
       }
 
-      const token = session?.accessToken ?? null;
       const entries = await Promise.all(
         pollIds.map(async (id) => {
-          const data = await fetchPollResults(id, token);
+          const data = await fetchPollResults(id);
           return [id, data] as const;
         }),
       );
@@ -103,7 +92,7 @@ export function useSongCupMatchups(
       }
       setPollResults(next);
     },
-    [session?.accessToken],
+    [],
   );
 
   const fetchAll = useCallback(async () => {

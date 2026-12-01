@@ -33,7 +33,7 @@ export function SongchainComposePost({
     initialLiveStream?.is_live ? initialLiveStream : null,
   );
 
-  const { createPost, isPosting, canWrite, needsOrbReauth, promptWriteAccess } =
+  const { createPost, isPosting, canWrite, promptWriteAccess } =
     useSongchainPost();
   const { stream, isLive, loading: streamLoading } = useCreatorLiveStream();
   const { getAuthHeaders, address: authAddress } = useWalletAuth();
@@ -67,7 +67,7 @@ export function SongchainComposePost({
       attachedVideo: liveAttached ? null : (uploadedVideoAsset as VideoAsset | null),
       attachedLiveStream: liveAttached ? attachedLiveStream : null,
     });
-      if (created) {
+    if (created) {
       if (uploadedVideoAsset?.location && authAddress) {
         try {
           const authHeaders = await getAuthHeaders();
@@ -109,9 +109,7 @@ export function SongchainComposePost({
       <h3 className="text-sm font-semibold">Create a post</h3>
       {!canWrite && (
         <p className="text-xs text-muted-foreground">
-          {needsOrbReauth
-            ? "Your Orb session expired partially — sign in again with Orb to post."
-            : "Connect wallet, sign in with Orb, and link your profile to post to this feed."}
+          "Connect your Lens profile to post to this feed."
         </p>
       )}
 
@@ -188,7 +186,7 @@ export function SongchainComposePost({
       <div className="flex justify-end gap-2">
         {!canWrite ? (
           <Button type="button" variant="outline" size="sm" onClick={promptWriteAccess}>
-            {needsOrbReauth ? "Sign in again" : "Link Orb to post"}
+            "Connect Lens to post"
           </Button>
         ) : (
           <Button

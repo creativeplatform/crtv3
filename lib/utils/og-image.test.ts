@@ -40,19 +40,19 @@ describe("getSiteOrigin", () => {
 describe("getVideoOgImagePath", () => {
   it("builds relative proxy path for video id", () => {
     expect(getVideoOgImagePath({ id: "abc-123" })).toBe(
-      "/api/og/video?id=abc-123"
+      "/api/og/video?id=abc-123&v=2"
     );
   });
 
   it("builds relative proxy path for playbackId", () => {
     expect(getVideoOgImagePath({ playbackId: "pb_1" })).toBe(
-      "/api/og/video?playbackId=pb_1"
+      "/api/og/video?playbackId=pb_1&v=2"
     );
   });
 
   it("prefers id over playbackId", () => {
     expect(getVideoOgImagePath({ id: "abc", playbackId: "pb" })).toBe(
-      "/api/og/video?id=abc"
+      "/api/og/video?id=abc&v=2"
     );
   });
 
@@ -69,14 +69,14 @@ describe("getVideoOgImageUrl", () => {
   it("builds absolute proxy URL for video id", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://tv.creativeplatform.xyz");
     expect(getVideoOgImageUrl({ id: "abc-123" })).toBe(
-      "https://tv.creativeplatform.xyz/api/og/video?id=abc-123"
+      "https://tv.creativeplatform.xyz/api/og/video?id=abc-123&v=2"
     );
   });
 
   it("builds absolute proxy URL for playbackId", () => {
     vi.stubEnv("NEXT_PUBLIC_SITE_URL", "https://tv.creativeplatform.xyz");
     expect(getVideoOgImageUrl({ playbackId: "pb_1" })).toBe(
-      "https://tv.creativeplatform.xyz/api/og/video?playbackId=pb_1"
+      "https://tv.creativeplatform.xyz/api/og/video?playbackId=pb_1&v=2"
     );
   });
 });
@@ -88,7 +88,7 @@ describe("resolveSharePreviewThumbnail", () => {
         videoId: "asset-uuid",
         playbackId: "pb_1",
       })
-    ).toBe("/api/og/video?id=asset-uuid");
+    ).toBe("/api/og/video?id=asset-uuid&v=2");
   });
 
   it("uses OG proxy for /watch share URLs (matches watch page unfurl)", () => {
@@ -98,7 +98,7 @@ describe("resolveSharePreviewThumbnail", () => {
         shareUrlOverride: "/watch/pb_1",
         thumbnailUrlOverride: "https://example.com/custom.png",
       })
-    ).toBe("/api/og/video?playbackId=pb_1");
+    ).toBe("/api/og/video?playbackId=pb_1&v=2");
   });
 
   it("uses OG proxy for /discover share URL overrides", () => {
@@ -107,7 +107,7 @@ describe("resolveSharePreviewThumbnail", () => {
         videoId: "x",
         shareUrlOverride: "/discover/vid-99",
       })
-    ).toBe("/api/og/video?id=vid-99");
+    ).toBe("/api/og/video?id=vid-99&v=2");
   });
 
   it("uses thumbnail override for non-video share targets", () => {

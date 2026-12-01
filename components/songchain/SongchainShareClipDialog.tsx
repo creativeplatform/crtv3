@@ -30,7 +30,7 @@ export function SongchainShareClipDialog({
   onPosted,
 }: SongchainShareClipDialogProps) {
   const [content, setContent] = useState("");
-  const { createPost, isPosting, canWrite, needsOrbReauth, promptWriteAccess } =
+  const { createPost, isPosting, canWrite, promptWriteAccess } =
     useSongchainPost();
 
   const videoAsset = useMemo(() => clipToVideoAsset(clip), [clip]);
@@ -70,9 +70,7 @@ export function SongchainShareClipDialog({
             </p>
             {!canWrite && (
               <p className="text-xs text-muted-foreground">
-                {needsOrbReauth
-                  ? "Sign in again with Orb to post."
-                  : "Connect wallet and link Orb to post."}
+                "Connect your Lens profile to post."
               </p>
             )}
             <Textarea
@@ -85,7 +83,7 @@ export function SongchainShareClipDialog({
             <div className="flex justify-between gap-2">
               {!canWrite ? (
                 <Button type="button" variant="outline" size="sm" onClick={promptWriteAccess}>
-                  {needsOrbReauth ? "Sign in again" : "Link Orb"}
+                  "Connect Lens"
                 </Button>
               ) : (
                 <Button

@@ -51,10 +51,16 @@ const vaultPayload = {
   },
 };
 
-function mockFetchResponses(vaultStatus: number) {
+type PositionPayload = {
+  position: typeof positionPayload.position;
+  embeddedWallet: { walletId: string; address: string; usdcBalance: string | null };
+  balanceError?: string;
+};
+
+function mockFetchResponses(vaultStatus: number, loadPosition: () => PositionPayload = () => positionPayload) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: RequestInfo | URL) => {
+    vi.fn(async (input: Parameters<typeof fetch>[0]) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.includes("/api/earn/vault")) {
         if (vaultStatus === 503) {
@@ -69,7 +75,7 @@ function mockFetchResponses(vaultStatus: number) {
         });
       }
       if (url.includes("/api/earn/position")) {
-        return new Response(JSON.stringify(positionPayload), {
+        return new Response(JSON.stringify(loadPosition()), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
@@ -100,6 +106,7 @@ async function renderEarnSection() {
 
 describe("EarnSection vault availability", () => {
   beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.mocked(usePrivy).mockReturnValue({
       authenticated: true,
       getAccessToken: vi.fn().mockResolvedValue("test-token"),
@@ -146,6 +153,32 @@ describe("EarnSection vault availability", () => {
     expect(buttonLabels.some((label) => label.includes("Withdraw"))).toBe(true);
     expect(container.querySelector('[data-testid="earn-unavailable"]')).toBeNull();
 
+    unmount();
+  });
+
+  it("keeps the vault position and withdrawals available while retrying the wallet balance", async () => {
+    const position = { ...positionPayload.position, assetsInVault: "1000000", assetsInVaultFormatted: "1" };
+    const message = "Unable to load your USDC balance. Please try again shortly.";
+    const readPosition = vi.fn<() => PositionPayload>(() => ({ ...positionPayload, position })).mockReturnValueOnce({
+      position,
+      embeddedWallet: { ...positionPayload.embeddedWallet, usdcBalance: null },
+      balanceError: message,
+    });
+    mockFetchResponses(200, readPosition);
+    const { container, unmount } = await renderEarnSection();
+    const button = (label: string) => Array.from(container.querySelectorAll("button"))
+      .find((element) => element.textContent?.trim() === label);
+
+    expect(container.textContent).toContain("In vault1 USDC");
+    expect(container.textContent).toContain("Available to deposit: — USDC");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(message);
+    expect(button("Deposit")?.disabled).toBe(true);
+    expect(button("Withdraw")?.disabled).toBe(false);
+
+    await act(async () => button("Retry")?.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("Available to deposit: 1 USDC");
+    expect(button("Deposit")?.disabled).toBe(false);
     unmount();
   });
 });
