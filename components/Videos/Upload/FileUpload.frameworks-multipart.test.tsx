@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FileUpload from "./FileUpload";
 
 const CREATOR = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const mp4Blob = new Blob([new Uint8Array([0, 1, 2, 3])], { type: "video/mp4" });
+const mp4Blob = new Blob([new Uint8Array(32)], { type: "video/mp4" });
 
 const tusCallbacks = vi.hoisted(() => ({ onSuccess: undefined as (() => void) | undefined }));
 
@@ -87,8 +87,8 @@ function uploadButton() {
   return btn;
 }
 
-async function selectFile() {
-  const file = new File([mp4Blob], "clip.mp4", { type: "video/mp4" });
+async function selectFile(blob = mp4Blob) {
+  const file = new File([blob], "clip.mp4", { type: "video/mp4" });
   await act(async () => {
     Object.defineProperty(fileInput(), "files", { value: [file], configurable: true });
     fileInput().dispatchEvent(new Event("change", { bubbles: true }));
@@ -117,6 +117,7 @@ describe("FileUpload FrameWorks multipart completion", () => {
   beforeEach(() => {
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, React });
     vi.clearAllMocks();
+    localStorage.clear();
     mocks.getAuthHeaders.mockResolvedValue(authHeadersAt(1_700_000_000));
     container = document.createElement("div");
     document.body.append(container);
@@ -131,10 +132,39 @@ describe("FileUpload FrameWorks multipart completion", () => {
   });
 
   afterEach(() => {
+    act(() => root.unmount());
     container.remove();
   });
 
   const uploadTicket = "mock-upload-ticket";
+
+  it("refuses an incomplete file before starting a provider session", async () => {
+    await renderUpload();
+    await selectFile(new Blob());
+    await clickUpload();
+    expect(container.textContent).toContain("This file is empty or incomplete.");
+    expect(mocks.getLivepeerUploadUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["PROCESSING", true],
+    ["UPLOADING", false],
+  ])("only recovers a transfer the provider already accepted (%s)", async (status, recovered) => {
+    localStorage.setItem("upload-in-progress", JSON.stringify({
+      address: CREATOR,
+      assetId: "saved",
+      timestamp: Date.now(),
+    }));
+    mocks.getLivepeerAsset.mockResolvedValue({
+      id: "saved",
+      playbackId: "saved-playback",
+      status: { phase: "processing" },
+      providerProcessingStatus: status,
+    });
+    await renderUpload();
+    expect(onFileUploaded.mock.calls).toEqual(recovered ? [["saved"]] : []);
+    expect(mocks.getLivepeerUploadUrl).not.toHaveBeenCalled();
+  });
 
   it("marks success only after completeFrameworksVodUpload succeeds", async () => {
     mocks.getLivepeerUploadUrl.mockResolvedValue({

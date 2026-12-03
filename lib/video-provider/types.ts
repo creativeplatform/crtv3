@@ -45,7 +45,7 @@ export type AssetSummary = {
   playbackUrl?: string;
   source?: AssetSource;
   videoSpec?: { duration?: number };
-  status?: { phase?: string };
+  status?: { phase?: string; errorMessage?: string };
   /** Raw provider processing status before phase normalization (safe to persist when sanitized). */
   providerProcessingStatus?: string;
 };

@@ -9,6 +9,7 @@ import {
   FrameWorksUploadsAssetsUnavailableError,
   requireVideoProviderForUploadsAndAssets,
 } from "@/lib/video-provider";
+import type { AssetSummary } from "@/lib/video-provider/types";
 import { resolveVideoProviderId } from "@/lib/video-provider/config";
 import { createServiceClient } from "@/lib/sdk/supabase/service";
 import { registerProtectedVod } from "@/lib/video-provider/frameworks/vod-access";
@@ -197,7 +198,7 @@ export const completeFrameworksVodUpload = async (
 
 export const getLivepeerAsset = async (
   livePeerAssetId: string,
-): Promise<Asset> => {
+): Promise<Asset & Pick<AssetSummary, "providerProcessingStatus">> => {
   try {
     if (!livePeerAssetId) {
       throw new Error("Asset ID is required");
@@ -214,7 +215,7 @@ export const getLivepeerAsset = async (
       throw new Error("Asset not found or invalid response from Livepeer");
     }
 
-    return result.asset as Asset;
+    return result.asset as Asset & Pick<AssetSummary, "providerProcessingStatus">;
   } catch (error: unknown) {
     if (error instanceof FrameWorksUploadsAssetsUnavailableError) throw error;
     const err = error as { message?: string; statusCode?: number };

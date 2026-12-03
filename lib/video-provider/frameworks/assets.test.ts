@@ -53,6 +53,34 @@ describe("frameworks assets (#406)", () => {
     },
   );
 
+  it("preserves actionable processing failures without returning provider internals", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: {
+          storageArtifactsConnection: {
+            nodes: [{
+              id: "vod-1",
+              artifactHash: "vod-hash",
+              kind: "VOD",
+              status: "FAILED",
+              errorMessage: "processing stalled at 0% on internal-worker-1",
+            }],
+          },
+        },
+      }),
+    });
+
+    const asset = await getVideoProvider().assets.get("vod-hash");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).query).toContain("errorMessage");
+    expect(asset?.status).toEqual({
+      phase: "failed",
+      errorMessage: expect.stringContaining("Your file reached video storage, but processing stalled."),
+    });
+    expect(JSON.stringify(asset)).not.toContain("internal-worker-1");
+  });
+
   it("assets.get returns vodAsset summary", async () => {
     fetchMock.mockResolvedValueOnce({
       ok: true,

@@ -78,6 +78,21 @@ describe("upload processing and private preview", () => {
     expect(getAsset).toHaveBeenCalledTimes(3);
   });
 
+  it("explains a processing stall and shows the saved asset reference", async () => {
+    vi.useFakeTimers();
+    getAsset.mockResolvedValue({
+      id: "asset",
+      status: { phase: "failed", errorMessage: "Your file reached video storage, but processing stalled." },
+    });
+    await render();
+    expect(container.textContent).toContain("Video processing failed");
+    expect(container.textContent).toContain("processing stalled");
+    expect(container.textContent).toContain("Video reference asset");
+    expect(getSources).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(getAsset).toHaveBeenCalledOnce();
+  });
+
   it("uses the creator proof and retries playback without restarting the upload", async () => {
     getAsset.mockResolvedValue(readyAsset);
     await render();

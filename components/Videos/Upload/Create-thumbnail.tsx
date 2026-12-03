@@ -232,12 +232,17 @@ export default function CreateThumbnail({
               </h3>
               <p className="mt-1 text-sm text-muted-foreground">
                 {phase === "failed"
-                  ? livepeerAssetData?.status?.errorMessage || "FrameWorks could not process this file. Try a new upload."
+                  ? livepeerAssetData?.status?.errorMessage || "This video couldn’t be prepared for playback. Share the video reference below with support."
                   : phase === "ready"
                     ? "Your upload is saved. Choose a thumbnail when you’re ready to publish."
                     : "Your upload is saved. You can leave while your video is being prepared."}
               </p>
             </div>
+            {phase === "failed" && (
+              <p className="mt-2 break-all text-xs text-muted-foreground">
+                Video reference <code>{livePeerAssetId}</code>
+              </p>
+            )}
             {lastCheckedAt && phase !== "ready" && phase !== "failed" && (
               <p className="mt-2 text-xs text-muted-foreground">
                 Last checked at {lastCheckedAt.toLocaleTimeString()}

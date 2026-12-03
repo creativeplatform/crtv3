@@ -1,6 +1,7 @@
 import type { AssetSummary } from "../types";
 import { FrameworksGraphqlUnionError } from "../errors";
 import { frameworksGraphqlRequest } from "../frameworks-graphql";
+import { serverLogger } from "@/lib/utils/logger";
 import { frameworksPlayHlsUrl } from "./constants";
 import { requireVodSigningKeyId, secureFrameworksVod } from "./vod-policy";
 
@@ -58,6 +59,7 @@ type StorageArtifactsQuery = {
       title?: string;
       kind?: string;
       status?: string;
+      errorMessage?: string | null;
       durationSeconds?: number;
       createdAt?: string;
       streamId?: string;
@@ -149,6 +151,7 @@ const LIST_ARTIFACTS = `
         title
         kind
         status
+        errorMessage
         durationSeconds
         createdAt
         streamId
@@ -296,12 +299,44 @@ function mapArtifactToSummary(
   return summary;
 }
 
+// The provider may include internal details in errorMessage. Map known failures
+// to safe guidance before the asset summary reaches a route or client.
+function describeProcessingFailure(reason?: string | null) {
+  if (/processing stalled/i.test(reason ?? "")) {
+    return {
+      code: "processing_stalled",
+      message: "Your file reached video storage, but processing stalled. Share the video reference below with support before uploading again.",
+    };
+  }
+  if (/could not determine source span/i.test(reason ?? "")) {
+    return {
+      code: "source_duration_unreadable",
+      message: "The processor couldn’t read the video’s duration. Export a new MP4 and upload that copy.",
+    };
+  }
+  return {
+    code: "processing_failed",
+    message: "This video couldn’t be prepared for playback. Share the video reference below with support.",
+  };
+}
+
 async function fetchStorageArtifactByHash(hash: string): Promise<AssetSummary | null> {
   const data = await frameworksGraphqlRequest<StorageArtifactsQuery>(LIST_ARTIFACTS, {
     input: { artifactHash: hash, first: 1 },
   });
   const node = data.storageArtifactsConnection?.nodes?.[0];
-  return node ? mapArtifactToSummary(node) : null;
+  if (!node) return null;
+
+  const asset = mapArtifactToSummary(node);
+  if (asset.status?.phase === "failed" && node.errorMessage) {
+    const failure = describeProcessingFailure(node.errorMessage);
+    asset.status.errorMessage = failure.message;
+    serverLogger.warn("[video upload] FrameWorks processing failed", {
+      assetId: asset.id,
+      reason: failure.code,
+    });
+  }
+  return asset;
 }
 
 async function fetchAssetSummary(assetId: string): Promise<AssetSummary | null> {

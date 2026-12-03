@@ -179,13 +179,17 @@ const FileUpload: React.FC<FileUploadProps> = ({
               logger.debug('Recovered asset:', asset);
               setLivepeerAsset(asset);
 
-              if (asset.status?.phase === 'ready') {
+              // FrameWorks reports PROCESSING after accepting all parts. Other
+              // provider states may share the same displayed processing phase.
+              const transferConfirmed = asset.status?.phase === 'ready' ||
+                asset.providerProcessingStatus?.toLowerCase() === 'processing';
+              if (transferConfirmed) {
                 setUploadState('complete');
                 setUploadComplete(true);
                 setProgress(100);
                 recoveryCallbacks.current.onFileUploaded(asset.id);
                 recoveryCallbacks.current.onAssetReady?.(asset);
-                toast.success('Previous upload recovered successfully!');
+                toast.success('Previous upload recovered. You can continue with your video.');
                 localStorage.removeItem('upload-in-progress');
               } else if (asset.status?.phase === 'processing') {
                 localStorage.removeItem('upload-in-progress');
@@ -236,6 +240,11 @@ const FileUpload: React.FC<FileUploadProps> = ({
   const handleFileUpload = async () => {
     if (!selectedFile) {
       setError("Please select a file to upload.");
+      return;
+    }
+
+    if (selectedFile.size < 16) {
+      setError("This file is empty or incomplete. Export the video again and choose the new file.");
       return;
     }
 
