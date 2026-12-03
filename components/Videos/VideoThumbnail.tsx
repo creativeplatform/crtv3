@@ -3,7 +3,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { getThumbnailUrl } from '@/lib/utils/thumbnail';
 import { fetchVideoAssetByPlaybackId } from '@/lib/utils/video-assets-client';
-import { Player } from '@/components/Player/Player';
+import { Player, PlayerLoading } from '@/components/Player/Player';
 import { PlayIcon, Volume2, VolumeX } from 'lucide-react';
 import { Src } from '@livepeer/react';
 import { convertFailingGateway, isIpfsUrl, getAllIpfsGateways } from '@/lib/utils/image-gateway';
@@ -21,6 +21,8 @@ interface VideoThumbnailProps {
   onPlay?: () => void;
   /** Prefetch Livepeer playback sources (hover / intent) when parent defers fetch */
   onRequestPlayback?: () => void;
+  /** True while the parent is fetching a fresh playback source after clicking play */
+  playbackLoading?: boolean;
   className?: string;
   enablePreview?: boolean;
   priority?: boolean; // If true, uses loading="eager" for above-the-fold images (LCP optimization)
@@ -35,6 +37,7 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   initialThumbnailUrl,
   onPlay,
   onRequestPlayback,
+  playbackLoading = false,
   className = "",
   enablePreview = false,
   priority = false,
@@ -292,8 +295,8 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   };
 
   const handleMouseEnter = () => {
-    onRequestPlayback?.();
     if (enablePreview && !showPlayer) {
+      onRequestPlayback?.();
       setIsMuted(true);
       setIsPreviewing(true);
     }
@@ -316,13 +319,23 @@ const VideoThumbnail: React.FC<VideoThumbnailProps> = ({
   const mp4Source = src?.find(s => (s.type as string) === 'video/mp4' || (s.src as string).endsWith('.mp4'))?.src;
 
   // Show inline full player if clicked (and not in preview mode context usually, but kept for backward compat)
+  if (showPlayer && playbackLoading && !src?.length) {
+    return (
+      <div ref={containerCallbackRef} className={className}>
+        <PlayerLoading title="Loading..." />
+      </div>
+    );
+  }
+
   if (showPlayer && src?.length) {
     return (
       <div ref={containerCallbackRef} className={className}>
         <Player
           src={src}
+          playbackId={playbackId}
           assetId={assetId}
           title={title}
+          lowLatency={false}
           onPlay={onPlay}
         />
       </div>

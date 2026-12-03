@@ -19,9 +19,22 @@ export const HeroPlayer: React.FC<{
   const containerRef = useRef<HTMLDivElement>(null);
   const { currentPlayingId, setCurrentPlayingId } = useVideo();
   const playerId = useRef(Math.random().toString(36).substring(7)).current;
-  const hlsConfig = useMemo(() => typeof window !== 'undefined' &&
-    window.location.hostname === 'staging.tv.creativeplatform.xyz'
-    ? frameworksHlsDiagnostics(src ?? []) : undefined, [src]);
+  const hlsConfig = useMemo(
+    () => ({
+      manifestLoadingTimeOut: 30_000,
+      manifestLoadingMaxRetry: 6,
+      manifestLoadingRetryDelay: 1_500,
+      levelLoadingTimeOut: 20_000,
+      levelLoadingMaxRetry: 3,
+      fragLoadingTimeOut: 20_000,
+      fragLoadingMaxRetry: 3,
+      ...(typeof window !== 'undefined' &&
+      window.location.hostname === 'staging.tv.creativeplatform.xyz'
+        ? frameworksHlsDiagnostics(src ?? [])
+        : undefined),
+    }),
+    [src],
+  );
 
   useEffect(() => {
     resetFadeTimeout();
@@ -74,7 +87,13 @@ export const HeroPlayer: React.FC<{
   };
 
   return (
-    <Player.Root src={src} playbackId={playbackId} autoPlay volume={0}>
+    <Player.Root
+      src={src}
+      playbackId={playbackId}
+      autoPlay
+      volume={0}
+      lowLatency={false}
+    >
       <Player.Container 
         ref={containerRef}
         className="hero-player-container relative aspect-video touch-none"
@@ -112,6 +131,18 @@ export const HeroPlayer: React.FC<{
             <div className="text-lg font-semibold text-white">Loading...</div>
           </div>
         </Player.LoadingIndicator>
+
+        <Player.ErrorIndicator
+          matcher="all"
+          className="absolute inset-0 z-25 flex select-none flex-col items-center justify-center gap-2 bg-black/80 px-6 text-center"
+        >
+          <div className="text-base font-semibold text-white sm:text-lg">
+            Unable to load hero video
+          </div>
+          <div className="text-xs text-gray-300 sm:text-sm">
+            Please refresh the page to try again.
+          </div>
+        </Player.ErrorIndicator>
 
         <div 
           className={`absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/60 

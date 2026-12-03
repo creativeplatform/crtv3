@@ -1,6 +1,6 @@
-import { getSrc } from "@livepeer/react/external";
 import { Src } from "@livepeer/react";
 import { LIVEPEER_HERO_PLAYBACK_ID } from "../../../context/context";
+import { getDetailPlaybackSource } from "./useDetailPlaybackSources";
 import { logger } from '@/lib/utils/logger';
 
 export type HeroPlaybackSource = {
@@ -16,18 +16,7 @@ export type HeroPlaybackSource = {
 export const getHeroPlaybackSource = async (): Promise<HeroPlaybackSource | null> => {
   try {
     const playbackId = LIVEPEER_HERO_PLAYBACK_ID;
-
-    const playbackResponse = await fetch(
-      `/api/internal/playback-info?playbackId=${encodeURIComponent(playbackId)}`,
-    );
-    if (!playbackResponse.ok) {
-      throw new Error(
-        `Failed to fetch playback info: ${playbackResponse.status} ${playbackResponse.statusText}`,
-      );
-    }
-
-    const playbackInfo = await playbackResponse.json();
-    const src = getSrc(playbackInfo) as Src[];
+    const src = await getDetailPlaybackSource(playbackId);
     if (!src?.length) {
       return null;
     }

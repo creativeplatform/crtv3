@@ -86,7 +86,7 @@ export function Player(props: PlayerProps) {
   const lastTickRef = useRef(0);
   const hlsConfig=useMemo(()=>({
     manifestLoadingTimeOut:HLS_WARMUP_MS,manifestLoadingMaxRetry:6,manifestLoadingRetryDelay:1500,
-    levelLoadingTimeOut:20000,fragLoadingTimeOut:20000,
+    levelLoadingTimeOut:20000,levelLoadingMaxRetry:3,fragLoadingTimeOut:20000,fragLoadingMaxRetry:3,
     ...(typeof window!=='undefined'&&window.location.hostname==='staging.tv.creativeplatform.xyz'?frameworksHlsDiagnostics(src??[]):undefined),
   }),[src]);
 

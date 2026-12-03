@@ -17,17 +17,61 @@ import { TrendingUpIcon } from "lucide-react";
 import VideoThumbnail from "@/components/Videos/VideoThumbnail";
 import { HERO_VIDEO_ASSET_ID, LIVEPEER_HERO_PLAYBACK_ID } from "@/context/context";
 import { logger } from "@/lib/utils/logger";
-import { mapInBatches } from "@/lib/utils/map-in-batches";
-
-const TOP_VIDEOS_PLAYBACK_CONCURRENCY = 3;
 
 export function TopVideos() {
   const [videos, setVideos] = React.useState<VideoAsset[]>([]);
   const [playbackSources, setPlaybackSources] = React.useState<
     Record<string, Src[] | null>
   >({});
+  const [loadingPlaybackIds, setLoadingPlaybackIds] = React.useState<
+    Record<string, boolean>
+  >({});
+  const inFlightPlaybackRef = React.useRef<Set<string>>(new Set());
+  const isMountedRef = React.useRef(true);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  const requestPlaybackSource = React.useCallback(async (video: VideoAsset) => {
+    if (!video.playback_id || inFlightPlaybackRef.current.has(video.asset_id)) {
+      return;
+    }
+
+    inFlightPlaybackRef.current.add(video.asset_id);
+    setLoadingPlaybackIds((prev) => ({ ...prev, [video.asset_id]: true }));
+    setPlaybackSources((prev) => ({ ...prev, [video.asset_id]: null }));
+
+    try {
+      const src = await getDetailPlaybackSource(video.playback_id);
+      if (!isMountedRef.current) return;
+      if (!src?.length) {
+        logger.warn(`No valid source for ${video.playback_id}`);
+        toast.error("Unable to load video right now. Please try again.");
+        setPlaybackSources((prev) => ({ ...prev, [video.asset_id]: null }));
+        return;
+      }
+      setPlaybackSources((prev) => ({ ...prev, [video.asset_id]: src }));
+    } catch (err) {
+      if (!isMountedRef.current) return;
+      logger.error(
+        `Error fetching playback source for ${video.playback_id}:`,
+        err,
+      );
+      toast.error("Unable to load video right now. Please try again.");
+      setPlaybackSources((prev) => ({ ...prev, [video.asset_id]: null }));
+    } finally {
+      inFlightPlaybackRef.current.delete(video.asset_id);
+      if (isMountedRef.current) {
+        setLoadingPlaybackIds((prev) => ({ ...prev, [video.asset_id]: false }));
+      }
+    }
+  }, []);
 
   React.useEffect(() => {
     let isMounted = true;
@@ -43,11 +87,12 @@ export function TopVideos() {
         setLoading(true);
         setError(null);
 
-        // Step 1: Fetch trending videos from database
-        // Fetch 11 videos to ensure we have 10 after excluding the hero video
+        // Fetch 11 videos to ensure we have 10 after excluding the hero video.
+        // Playback URLs are fetched fresh on click so FrameWorks session tokens
+        // never go stale and the homepage carousel renders immediately.
         logger.debug("Fetching trending videos from database...");
         const { data: trendingVideos } = await fetchPublishedVideos({
-          limit: 11, // Fetch 11 to ensure we have 10 after excluding hero video
+          limit: 11,
           offset: 0,
           orderBy: 'created_at',
           order: 'desc',
@@ -79,44 +124,7 @@ export function TopVideos() {
         }
 
         logger.debug(`Found ${filteredVideos.length} trending videos (excluding hero video)`);
-
-        // Step 2: Fetch playback sources in parallel (no shared AbortSignal — avoids
-        // React Strict Mode / fast navigation aborting the whole batch)
-        logger.debug("Starting to fetch playback sources...");
-        const sourceEntries = await mapInBatches(
-          filteredVideos,
-          TOP_VIDEOS_PLAYBACK_CONCURRENCY,
-          async (video) => {
-            if (!video.playback_id) {
-              logger.warn(`Video ${video.asset_id} has no playback_id`);
-              return [video.asset_id, null] as const;
-            }
-            try {
-              const src = await getDetailPlaybackSource(video.playback_id);
-              if (!src?.length) {
-                logger.warn(`No valid source for ${video.playback_id}`);
-                return [video.asset_id, null] as const;
-              }
-              return [video.asset_id, src] as const;
-            } catch (error) {
-              logger.error(
-                `Error fetching playback source for ${video.playback_id}:`,
-                error,
-              );
-              return [video.asset_id, null] as const;
-            }
-          },
-        );
-
-        if (!isMounted) return;
-
-        const sources = Object.fromEntries(sourceEntries) as Record<
-          string,
-          Src[] | null
-        >;
-        logger.debug("Final playback sources:", sources);
         setVideos(filteredVideos);
-        setPlaybackSources(sources);
       } catch (error) {
         if (!isMounted || signal.aborted) return;
         
@@ -232,9 +240,18 @@ export function TopVideos() {
                       {video.playback_id ? (
                         <VideoThumbnail
                           playbackId={video.playback_id}
-                          src={playbackSources[video.asset_id]}
+                          src={playbackSources[video.asset_id] ?? null}
                           title={video.title}
                           assetId={video.asset_id}
+                          initialThumbnailUrl={
+                            video.thumbnailUri ||
+                            (video as { thumbnail_url?: string | null }).thumbnail_url ||
+                            undefined
+                          }
+                          playbackLoading={Boolean(loadingPlaybackIds[video.asset_id])}
+                          onRequestPlayback={() => {
+                            void requestPlaybackSource(video);
+                          }}
                           className="!aspect-auto h-full w-full"
                           priority={index === 0} // First video gets priority for LCP optimization
                         />

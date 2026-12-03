@@ -414,6 +414,11 @@ const nextConfig = {
         hostname: "i.postimg.cc",
         pathname: "/**",
       },
+      {
+        protocol: "https",
+        hostname: "news.creativeplatform.xyz",
+        pathname: "/**",
+      },
     ],
   },
   async headers() {
