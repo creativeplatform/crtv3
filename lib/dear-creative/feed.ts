@@ -28,6 +28,30 @@ export function isTrustedDearCreativeCanonicalUrl(
   }
 }
 
+export function resolveDearCreativeCoverImage(
+  rawCoverImage: unknown,
+  origin: string,
+): string | undefined {
+  if (typeof rawCoverImage !== "string") {
+    return undefined;
+  }
+  const trimmed = rawCoverImage.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  try {
+    if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+      const base = origin.replace(/\/+$/, "") || origin;
+      const resolved = new URL(trimmed, base);
+      return resolved.protocol === "https:" ? resolved.toString() : undefined;
+    }
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function resolveDearCreativeCanonicalUrl(
   rawCanonical: unknown,
   origin: string,
@@ -103,17 +127,19 @@ function normalizePost(raw: Record<string, unknown>, origin: string): DearCreati
 
   const canonicalUrl = resolveDearCreativeCanonicalUrl(raw.canonicalUrl, origin, slug);
 
+  const rawCoverImage =
+    typeof raw.coverImage === "string"
+      ? raw.coverImage
+      : typeof raw.cover_image === "string"
+        ? raw.cover_image
+        : undefined;
+
   return {
     slug,
     title,
     publishedAt,
     excerpt: typeof raw.excerpt === "string" ? raw.excerpt : undefined,
-    coverImage:
-      typeof raw.coverImage === "string"
-        ? raw.coverImage
-        : typeof raw.cover_image === "string"
-          ? raw.cover_image
-          : undefined,
+    coverImage: resolveDearCreativeCoverImage(rawCoverImage, origin),
     canonicalUrl,
     isGated: typeof raw.isGated === "boolean" ? raw.isGated : undefined,
     tags,
@@ -177,7 +203,7 @@ export function parseDearCreativeRss(xml: string, origin: string): DearCreativeP
       title,
       publishedAt: parseRssPublishedAt(pubDate),
       excerpt: description,
-      coverImage: enclosure,
+      coverImage: resolveDearCreativeCoverImage(enclosure, origin),
       canonicalUrl: buildDearCreativePostUrl(origin, slug),
     });
   }

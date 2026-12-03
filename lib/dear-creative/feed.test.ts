@@ -5,6 +5,7 @@ import {
   isTrustedDearCreativeCanonicalUrl,
   parseDearCreativeRss,
   resolveDearCreativeCanonicalUrl,
+  resolveDearCreativeCoverImage,
   shouldShowSubscriberContentBadge,
 } from "./feed";
 import { buildDearCreativePostUrl } from "./origin";
@@ -185,6 +186,20 @@ describe("fetchRecentDearCreativePosts", () => {
     expect(posts[0]?.canonicalUrl).toBe(buildDearCreativePostUrl(ORIGIN, "evil-a"));
     expect(posts[1]?.canonicalUrl).toBe(buildDearCreativePostUrl(ORIGIN, "evil-b"));
     expect(posts[2]?.canonicalUrl).toBe(buildDearCreativePostUrl(ORIGIN, "evil-c"));
+  });
+});
+
+describe("resolveDearCreativeCoverImage", () => {
+  it("resolves root-relative cover images against the Dear Creative origin", () => {
+    expect(
+      resolveDearCreativeCoverImage("/images/banners/banner-anime-beanie.png", ORIGIN),
+    ).toBe(`${ORIGIN}/images/banners/banner-anime-beanie.png`);
+    expect(
+      resolveDearCreativeCoverImage("https://api.grove.storage/abc", ORIGIN),
+    ).toBe("https://api.grove.storage/abc");
+    expect(resolveDearCreativeCoverImage("javascript:alert(1)", ORIGIN)).toBeUndefined();
+    expect(resolveDearCreativeCoverImage("//evil.example/a.png", ORIGIN)).toBeUndefined();
+    expect(resolveDearCreativeCoverImage("", ORIGIN)).toBeUndefined();
   });
 });
 
