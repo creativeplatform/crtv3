@@ -183,7 +183,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
   };
 
   return (
-    <div className={cn("border rounded-lg flex flex-col", className)}>
+    <div className={cn("border rounded-lg flex min-w-0 flex-col", className)}>
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b">
         <div className="flex items-center gap-2">
@@ -198,7 +198,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
       </div>
 
       {/* Comments Area */}
-      <div className="flex-1 p-4 space-y-4 max-h-[800px] overflow-y-auto">
+      <div className="min-w-0 flex-1 space-y-4 p-3 sm:max-h-[800px] sm:overflow-y-auto sm:p-4">
         {isLoading && comments.length === 0 ? (
           <div className="space-y-4">
             {[1, 2, 3].map(i => (
@@ -239,22 +239,23 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
               return (
                 <div key={comment.id} className="space-y-2">
                   {/* Comment */}
-                  <div className="flex gap-3">
+                  <div className="flex min-w-0 gap-2 sm:gap-3">
                     <div className="flex-shrink-0">
                       <UserDisplayCompact
                         address={comment.commenter_address}
                         avatarSize="md"
-                        showAddress={false}
+                        avatarOnly
                       />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
+                      <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                         <UserNameDisplay
                           address={comment.commenter_address}
                           size="sm"
                           showAddress={true}
+                          className="block min-w-0 max-w-full [overflow-wrap:anywhere]"
                         />
-                        <span className="text-xs text-muted-foreground">
+                        <span className="shrink-0 text-xs text-muted-foreground">
                           {new Date(comment.created_at).toLocaleDateString([], {
                             month: "short",
                             day: "numeric",
@@ -267,7 +268,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                         {isOwnComment && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm" className="h-6 w-6 p-0">
+                              <Button variant="ghost" size="sm" className="h-9 w-9 p-0 sm:h-6 sm:w-6" aria-label="Comment actions">
                                 <MoreVertical className="h-3 w-3" />
                               </Button>
                             </DropdownMenuTrigger>
@@ -300,7 +301,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                             className="min-h-[80px]"
                             maxLength={500}
                           />
-                          <div className="flex gap-2">
+                          <div className="flex flex-wrap gap-2">
                             <Button
                               size="sm"
                               onClick={() => handleSaveEdit(comment.id)}
@@ -322,14 +323,14 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                         </div>
                       ) : (
                         <>
-                          <p className="text-sm whitespace-pre-wrap break-words">
+                          <p className="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
                             {comment.content}
                           </p>
-                          <div className="flex items-center gap-4 mt-2">
+                          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-4">
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-8 gap-1.5"
+                              className="h-11 gap-1.5 sm:h-8"
                               onClick={() => toggleLike(comment.id)}
                               disabled={!userAddress}
                               title={!userAddress ? "Connect wallet to like" : ""}
@@ -344,8 +345,9 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                             <Button
                               variant="ghost"
                               size="sm"
-                              className="h-8 gap-1.5"
+                              className="h-11 gap-1.5 sm:h-8"
                               onClick={() => setReplyingTo(isReplying ? null : comment.id)}
+                              aria-expanded={isReplying}
                               disabled={!userAddress}
                               title={!userAddress ? "Connect wallet to reply" : ""}
                             >
@@ -356,8 +358,10 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                className="h-8 gap-1.5"
+                                className="h-11 gap-1.5 sm:h-8"
                                 onClick={() => toggleReplies(comment.id)}
+                                aria-expanded={repliesLoaded}
+                                aria-controls={repliesLoaded && commentReplies.length > 0 ? `video-comment-replies-${comment.id}` : undefined}
                                 disabled={loadingReplies.has(comment.id)}
                               >
                                 {repliesLoaded ? (
@@ -375,108 +379,107 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                           </div>
                         </>
                       )}
-
-                      {/* Reply Input */}
-                      {isReplying && (
-                        <div className="mt-3 space-y-2 pl-4 border-l-2">
-                          {!userAddress && (
-                            <Alert className="mb-2">
-                              <AlertCircle className="h-4 w-4" />
-                              <AlertDescription className="text-xs">
-                                Connect your wallet to reply
-                              </AlertDescription>
-                            </Alert>
-                          )}
-                          <label htmlFor={`reply-comment-${comment.id}`} className="sr-only">
-                            Reply to comment
-                          </label>
-                          <Textarea
-                            id={`reply-comment-${comment.id}`}
-                            value={replyContent}
-                            onChange={(e) => setReplyContent(e.target.value)}
-                            placeholder={userAddress ? "Write a reply..." : "Connect your wallet to reply..."}
-                            className="min-h-[60px]"
-                            maxLength={500}
-                            disabled={!userAddress}
-                          />
-                          <div className="flex gap-2">
-                            <Button
-                              size="sm"
-                              onClick={() => handleSubmitReply(comment.id)}
-                              disabled={!replyContent.trim() || !userAddress}
-                            >
-                              Reply
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => {
-                                setReplyingTo(null);
-                                setReplyContent("");
-                              }}
-                            >
-                              Cancel
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Replies */}
-                      {repliesLoaded && commentReplies.length > 0 && (
-                        <div className="mt-3 space-y-3 pl-4 border-l-2">
-                          {commentReplies.map((reply) => {
-                            const isOwnReply = reply.commenter_address?.toLowerCase() === userAddress?.toLowerCase();
-                            return (
-                              <div key={reply.id} className="flex gap-2">
-                                <div className="flex-shrink-0">
-                                  <UserDisplayCompact
-                                    address={reply.commenter_address}
-                                    avatarSize="sm"
-                                    showAddress={false}
-                                  />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 mb-1">
-                                    <UserNameDisplay
-                                      address={reply.commenter_address}
-                                      size="sm"
-                                      showAddress={true}
-                                    />
-                                    <span className="text-[10px] text-muted-foreground">
-                                      {new Date(reply.created_at).toLocaleDateString([], {
-                                        month: "short",
-                                        day: "numeric",
-                                      })}
-                                    </span>
-                                  </div>
-                                  <p className="text-xs whitespace-pre-wrap break-words">
-                                    {reply.content}
-                                  </p>
-                                  <div className="flex items-center gap-3 mt-1">
-                                    <Button
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-6 gap-1"
-                                      onClick={() => toggleLike(reply.id)}
-                                      disabled={!userAddress}
-                                      title={!userAddress ? "Connect wallet to like" : ""}
-                                    >
-                                      {reply.is_liked ? (
-                                        <Heart className="h-3 w-3 fill-red-500 text-red-500" />
-                                      ) : (
-                                        <HeartOff className="h-3 w-3" />
-                                      )}
-                                      <span className="text-[10px]">{reply.likes_count}</span>
-                                    </Button>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   </div>
+                  {/* Reply Input */}
+                  {isReplying && (
+                    <div className="min-w-0 space-y-2 border-l-2 pl-2 sm:ml-[3.25rem] sm:pl-4">
+                      {!userAddress && (
+                        <Alert className="mb-2">
+                          <AlertCircle className="h-4 w-4" />
+                          <AlertDescription className="text-xs">
+                            Connect your wallet to reply
+                          </AlertDescription>
+                        </Alert>
+                      )}
+                      <label htmlFor={`reply-comment-${comment.id}`} className="sr-only">
+                        Reply to comment
+                      </label>
+                      <Textarea
+                        id={`reply-comment-${comment.id}`}
+                        value={replyContent}
+                        onChange={(e) => setReplyContent(e.target.value)}
+                        placeholder={userAddress ? "Write a reply..." : "Connect your wallet to reply..."}
+                        className="min-h-[60px] w-full min-w-0 text-base sm:text-sm"
+                        maxLength={500}
+                        disabled={!userAddress}
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          className="h-11 sm:h-8"
+                          onClick={() => handleSubmitReply(comment.id)}
+                          disabled={!replyContent.trim() || !userAddress}
+                        >
+                          Reply
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-11 sm:h-8"
+                          onClick={() => {
+                            setReplyingTo(null);
+                            setReplyContent("");
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Replies */}
+                  {repliesLoaded && commentReplies.length > 0 && (
+                    <div id={`video-comment-replies-${comment.id}`} className="min-w-0 space-y-3 border-l-2 pl-2 sm:ml-[3.25rem] sm:pl-4">
+                      {commentReplies.map((reply) => (
+                        <div key={reply.id} className="flex min-w-0 gap-2">
+                          <div className="flex-shrink-0">
+                            <UserDisplayCompact
+                              address={reply.commenter_address}
+                              avatarSize="sm"
+                              avatarOnly
+                            />
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <div className="mb-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                              <UserNameDisplay
+                                address={reply.commenter_address}
+                                size="sm"
+                                showAddress={true}
+                                className="block min-w-0 max-w-full [overflow-wrap:anywhere]"
+                              />
+                              <span className="shrink-0 text-[10px] text-muted-foreground">
+                                {new Date(reply.created_at).toLocaleDateString([], {
+                                  month: "short",
+                                  day: "numeric",
+                                })}
+                              </span>
+                            </div>
+                            <p className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              {reply.content}
+                            </p>
+                            <div className="flex items-center gap-3 mt-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-10 gap-1 sm:h-6"
+                                onClick={() => toggleLike(reply.id)}
+                                disabled={!userAddress}
+                                title={!userAddress ? "Connect wallet to like" : ""}
+                              >
+                                {reply.is_liked ? (
+                                  <Heart className="h-3 w-3 fill-red-500 text-red-500" />
+                                ) : (
+                                  <HeartOff className="h-3 w-3" />
+                                )}
+                                <span className="text-[10px]">{reply.likes_count}</span>
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -498,7 +501,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
       </div>
 
       {/* New Comment Input */}
-      <div className="p-4 border-t">
+      <div className="border-t p-3 sm:p-4">
         {!userAddress && (
           <Alert className="mb-3">
             <AlertCircle className="h-4 w-4" />
@@ -525,7 +528,7 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
               maxLength={500}
               disabled={isLoading || !userAddress}
             />
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {newComment.length}/500
               </span>

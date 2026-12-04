@@ -139,8 +139,9 @@ export function UserDisplayCompact({
   address,
   avatarSize = "sm",
   showAddress = false,
+  avatarOnly = false,
   className,
-}: Omit<UserDisplayProps, "variant" | "clickable">) {
+}: Omit<UserDisplayProps, "variant" | "clickable"> & { avatarOnly?: boolean }) {
   const { meToken } = useMeTokenByOwner(address);
   const { profile } = useCreatorProfile(address);
 
@@ -158,27 +159,31 @@ export function UserDisplayCompact({
 
   return (
     <div className={cn("flex items-center gap-2", className)}>
-      <Avatar className={cn(avatarSizes[avatarSize])}>
-        <AvatarImage src={avatarUrl} alt={displayName || address} />
+      <Avatar className={cn(avatarSizes[avatarSize])} aria-hidden={avatarOnly || undefined}>
+        <AvatarImage src={avatarUrl} alt={avatarOnly ? "" : displayName || address} />
         <AvatarFallback className="bg-primary/10 text-primary font-medium text-[10px]">
           {avatarFallback}
         </AvatarFallback>
       </Avatar>
-      <span className={cn("inline-flex items-center gap-1 font-medium", textSizes[avatarSize])}>
-        {displayName ||
-          displaySymbol ||
-          (showAddress ? shortenAddress(address) : formatAddress(address))}
-        <MembershipVerifiedBadge address={address} />
-      </span>
-      {displaySymbol && displayName && (
-        <span
-          className={cn(
-            "text-muted-foreground",
-            textSizes[avatarSize === "sm" ? "sm" : "xs"],
+      {!avatarOnly && (
+        <>
+          <span className={cn("inline-flex items-center gap-1 font-medium", textSizes[avatarSize])}>
+            {displayName ||
+              displaySymbol ||
+              (showAddress ? shortenAddress(address) : formatAddress(address))}
+            <MembershipVerifiedBadge address={address} />
+          </span>
+          {displaySymbol && displayName && (
+            <span
+              className={cn(
+                "text-muted-foreground",
+                textSizes[avatarSize === "sm" ? "sm" : "xs"],
+              )}
+            >
+              ({displaySymbol})
+            </span>
           )}
-        >
-          ({displaySymbol})
-        </span>
+        </>
       )}
     </div>
   );
