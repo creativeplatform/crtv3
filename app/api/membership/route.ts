@@ -1,3 +1,4 @@
+import { LEGACY_MEMBERSHIP_LOOKUP_ENABLED } from "@/lib/access/legacy-membership-lookup";
 import { withPlatformApiPaymentHeaders } from "@/lib/payments/payment-response";
 import { requirePlatformApiAccess } from "@/lib/middleware/platformApiAccess";
 import { isAddress } from "viem";
@@ -7,6 +8,13 @@ import { rateLimiters } from "@/lib/middleware/rateLimit";
 
 // POST /api/membership — read-only Unlock lookup protected by Platform API access.
 export async function POST(req: NextRequest) {
+  if (!LEGACY_MEMBERSHIP_LOOKUP_ENABLED) {
+    return NextResponse.json(
+      { status: "paused", code: "MEMBERSHIP_LOOKUP_PAUSED" },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  }
+
   const access = await requirePlatformApiAccess(req, { resource: 'membership.lookup' });
   if (!access.allowed) return access.response;
 

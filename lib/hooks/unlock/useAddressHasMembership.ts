@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { isAddress } from "viem";
+import { LEGACY_MEMBERSHIP_LOOKUP_ENABLED } from "@/lib/access/legacy-membership-lookup";
 import { hasValidBrandPass } from "@/lib/access/creator-membership";
 
 type MembershipApiItem = {
@@ -100,7 +101,9 @@ async function fetchMembershipStatus(
  */
 export function useAddressHasMembership(address?: string | null) {
   const normalized =
-    address && isAddress(address) ? address.toLowerCase() : null;
+    LEGACY_MEMBERSHIP_LOOKUP_ENABLED && address && isAddress(address)
+      ? address.toLowerCase()
+      : null;
   const [status, setStatus] = useState<AddressMembershipStatus>(() =>
     normalized ? (cachedStatus(normalized) ?? EMPTY_STATUS) : EMPTY_STATUS,
   );
