@@ -18,7 +18,6 @@ import {
 type TipResult = {
   tip: CommentTipRecord | null;
   reserved?: boolean;
-  invalid?: boolean;
   error?: string;
 };
 
@@ -88,9 +87,6 @@ export function CommentTipDialog({
 
     const result = await requestTip(headers, "confirm", { reservationId: submitted.reservation_id, txHash: hash });
     onTipChange(result.tip);
-    if (result.invalid && !result.tip) {
-      setMessage("The transaction did not confirm this tip. Check your wallet before trying again.");
-    }
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {

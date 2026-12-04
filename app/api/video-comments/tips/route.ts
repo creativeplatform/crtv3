@@ -5,7 +5,7 @@ import { getPrivyUserId } from "@/lib/auth/privy-server-auth";
 import { requireWalletAuth, WalletAuthError } from "@/lib/auth/require-wallet";
 import { rateLimiters } from "@/lib/middleware/rateLimit";
 import { supabaseService } from "@/lib/sdk/supabase/service";
-import { publicClient } from "@/lib/viem";
+import { fallbackPublicClient, publicClient } from "@/lib/viem";
 import { getCommentTipAmount, getCommentTipRecipient, hasCommentTipTransfer, type CommentTipRecord } from "@/lib/video/comment-tip";
 import { serverLogger } from "@/lib/utils/logger";
 
@@ -22,12 +22,20 @@ const inputSchema = z.discriminatedUnion("action", [
 const fields = "comment_id,payer,recipient,cents,reservation_id,operation_id,tx_hash";
 const noStore = { "Cache-Control": "no-store" };
 
-function tipResponse(tip: CommentTipRecord | null, extra?: { reserved?: boolean; invalid?: boolean }) {
+function tipResponse(tip: CommentTipRecord | null, extra?: { reserved?: boolean }) {
   return NextResponse.json({ tip, ...extra }, { headers: noStore });
 }
 
 function fail(message: string, status: number) {
   return NextResponse.json({ error: message }, { status, headers: noStore });
+}
+
+async function getBaseReceipt(hash: Hash) {
+  try {
+    return await publicClient.getTransactionReceipt({ hash });
+  } catch {
+    return fallbackPublicClient.getTransactionReceipt({ hash });
+  }
 }
 
 export async function GET(request: NextRequest) {
@@ -113,25 +121,30 @@ export async function POST(request: NextRequest) {
     if (input.action === "confirm") {
       if (!tip.operation_id) return fail("The wallet operation is not recorded yet.", 409);
       const hash = input.txHash.toLowerCase() as Hash;
-      const receipt = await publicClient.getTransactionReceipt({ hash });
-      if (hasCommentTipTransfer(receipt, tip.payer, tip.recipient, getCommentTipAmount(tip.cents))) {
-        const { error } = await db.from("comment_tip_receipts").update({ tx_hash: hash })
-          .eq("payer", payer).eq("comment_id", input.commentId)
-          .eq("owner_id", owner).eq("reservation_id", tip.reservation_id).is("tx_hash", null);
-        if (error?.code === "23505") return fail("This transfer was already recorded. Check wallet activity.", 409);
-        if (error) throw error;
-        return tipResponse(await findTip());
+      const receipt = await getBaseReceipt(hash);
+      if (!hasCommentTipTransfer(receipt, tip.payer, tip.recipient, getCommentTipAmount(tip.cents))) {
+        // A receipt that lacks the expected transfer is inconclusive for this wallet operation.
+        return fail("This receipt is missing the expected tip transfer. Check your wallet activity.", 409);
       }
+      const { error } = await db.from("comment_tip_receipts").update({ tx_hash: hash })
+        .eq("payer", payer).eq("comment_id", input.commentId)
+        .eq("owner_id", owner).eq("reservation_id", tip.reservation_id).is("tx_hash", null);
+      if (error?.code === "23505") return fail("This transfer was already recorded. Check wallet activity.", 409);
+      if (error) throw error;
+      return tipResponse(await findTip());
     }
 
     const { error } = await db.from("comment_tip_receipts").delete()
       .eq("payer", payer).eq("comment_id", input.commentId)
       .eq("owner_id", owner).eq("reservation_id", tip.reservation_id).is("tx_hash", null);
     if (error) throw error;
-    return tipResponse(await findTip(), { invalid: input.action === "confirm" });
+    return tipResponse(await findTip());
   } catch (error) {
     if (error instanceof WalletAuthError) return fail(error.message, error.status);
-    serverLogger.error("Comment tip update failed", { action: parsed.data.action });
+    serverLogger.error("Comment tip update failed", {
+      action: parsed.data.action,
+      errorType: error instanceof Error ? error.name : "DatabaseOrUnexpectedError",
+    });
     return fail("Tip status is temporarily unavailable. Please check again.", 503);
   }
 }
