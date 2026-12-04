@@ -5,6 +5,8 @@ import { useVideoComments } from "@/lib/hooks/video/useVideoComments";
 import { useUser } from "@/lib/wallet/react";
 import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
 import { Button } from "@/components/ui/button";
+import { CommentHeartBitButton } from "@/components/heartbit/CommentHeartBitButton";
+import { HeartBitProvider } from "@/components/heartbit/HeartBitProvider";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,8 +15,6 @@ import {
   MessageSquare,
   Send,
   AlertCircle,
-  Heart,
-  HeartOff,
   Reply,
   Edit2,
   Trash2,
@@ -51,7 +51,15 @@ interface VideoCommentsProps {
  * - Pagination
  * - Structured UI
  */
-export function VideoComments({ videoAssetId, videoName, className }: VideoCommentsProps) {
+export function VideoComments(props: VideoCommentsProps) {
+  return (
+    <HeartBitProvider>
+      <VideoCommentsContent {...props} />
+    </HeartBitProvider>
+  );
+}
+
+function VideoCommentsContent({ videoAssetId, videoName, className }: VideoCommentsProps) {
   const [newComment, setNewComment] = useState("");
   const [replyingTo, setReplyingTo] = useState<number | null>(null);
   const [replyContent, setReplyContent] = useState("");
@@ -327,21 +335,14 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                             {comment.content}
                           </p>
                           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-4">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-11 gap-1.5 sm:h-8"
-                              onClick={() => toggleLike(comment.id)}
-                              disabled={!userAddress}
-                              title={!userAddress ? "Connect wallet to like" : ""}
-                            >
-                              {comment.is_liked ? (
-                                <Heart className="h-4 w-4 fill-red-500 text-red-500" />
-                              ) : (
-                                <HeartOff className="h-4 w-4" />
-                              )}
-                              <span className="text-xs">{comment.likes_count}</span>
-                            </Button>
+                            <CommentHeartBitButton
+                              videoAssetId={videoAssetId}
+                              commentId={comment.id}
+                              account={userAddress}
+                              liked={Boolean(comment.is_liked)}
+                              count={comment.likes_count}
+                              onToggle={async () => { await toggleLike(comment.id); }}
+                            />
                             <Button
                               variant="ghost"
                               size="sm"
@@ -459,21 +460,23 @@ export function VideoComments({ videoAssetId, videoName, className }: VideoComme
                               {reply.content}
                             </p>
                             <div className="flex items-center gap-3 mt-1">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="h-10 gap-1 sm:h-6"
-                                onClick={() => toggleLike(reply.id)}
-                                disabled={!userAddress}
-                                title={!userAddress ? "Connect wallet to like" : ""}
-                              >
-                                {reply.is_liked ? (
-                                  <Heart className="h-3 w-3 fill-red-500 text-red-500" />
-                                ) : (
-                                  <HeartOff className="h-3 w-3" />
-                                )}
-                                <span className="text-[10px]">{reply.likes_count}</span>
-                              </Button>
+                              <CommentHeartBitButton
+                                videoAssetId={videoAssetId}
+                                commentId={reply.id}
+                                account={userAddress}
+                                liked={Boolean(reply.is_liked)}
+                                count={reply.likes_count}
+                                isReply
+                                onToggle={async () => {
+                                  const result = await toggleLike(reply.id);
+                                  setReplies((previous) => ({
+                                    ...previous,
+                                    [comment.id]: (previous[comment.id] ?? []).map((item) =>
+                                      item.id === reply.id ? { ...item, ...result } : item,
+                                    ),
+                                  }));
+                                }}
+                              />
                             </div>
                           </div>
                         </div>

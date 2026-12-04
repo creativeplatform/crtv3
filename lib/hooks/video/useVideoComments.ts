@@ -25,7 +25,7 @@ export interface UseVideoCommentsReturn {
   createComment: (content: string, parentId?: number | null) => Promise<void>;
   updateComment: (commentId: number, content: string) => Promise<void>;
   deleteComment: (commentId: number) => Promise<void>;
-  toggleLike: (commentId: number) => Promise<void>;
+  toggleLike: (commentId: number) => Promise<{ is_liked: boolean; likes_count: number }>;
   loadMore: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -202,25 +202,16 @@ export function useVideoComments(videoAssetId: number): UseVideoCommentsReturn {
   const handleToggleLike = useCallback(
     async (commentId: number) => {
       if (!userAddress) {
-        setError(new Error('You must be connected to like comments'));
-        return;
+        throw new Error("You must be connected to like comments");
       }
 
-      try {
-        const result = await toggleCommentLike(commentId, userAddress);
-        
-        setComments(prev =>
-          prev.map(comment =>
-            comment.id === commentId
-              ? { ...comment, is_liked: result.is_liked, likes_count: result.likes_count }
-              : comment
-          )
-        );
-      } catch (err) {
-        logger.error('Error toggling like:', err);
-        setError(err instanceof Error ? err : new Error('Failed to like comment'));
-        throw err;
-      }
+      const result = await toggleCommentLike(commentId, userAddress);
+      setComments((previous) =>
+        previous.map((comment) =>
+          comment.id === commentId ? { ...comment, ...result } : comment,
+        ),
+      );
+      return result;
     },
     [userAddress]
   );
