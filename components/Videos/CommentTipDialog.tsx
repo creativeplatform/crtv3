@@ -15,7 +15,7 @@ import {
   hasCommentTipTransfer, getCommentTipAmount, type CommentTipCents,
 } from "@/lib/video/comment-tip";
 
-type SubmittedTip = {
+export type SubmittedTip = {
   wallet: CompatSmartAccountClient;
   id: string;
   payer: Address;
@@ -24,25 +24,30 @@ type SubmittedTip = {
 };
 
 export function CommentTipDialog({
-  author, initialPayer, isReply, cents, onClose, returnFocus,
+  author, initialPayer, isReply, cents, submitted, onSubmittedChange, onClose, returnFocus,
 }: {
   author: Address;
-  initialPayer: string;
+  initialPayer: Address;
   isReply: boolean;
   cents: CommentTipCents;
+  submitted: SubmittedTip | null;
+  onSubmittedChange: (tip: SubmittedTip | null) => void;
   onClose: () => void;
   returnFocus: () => void;
 }) {
   const { client, address } = useSmartAccountClient();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
-  const [locked, setLocked] = useState(false);
-  const [submitted, setSubmitted] = useState<SubmittedTip | null>(null);
-  const [txHash, setTxHash] = useState<Hash | null>(null);
+  const [attempted, setAttempted] = useState(false);
+  const [confirmed, setConfirmed] = useState<{ hash: Hash; amount: bigint } | null>(null);
   const [message, setMessage] = useState("");
   const inFlight = useRef(false);
   const amount = getCommentTipAmount(cents);
-  const displayAmount = formatUnits(amount, USDC_TOKEN_DECIMALS);
+  const locked = attempted || submitted !== null;
+  const displayAmount = formatUnits(confirmed?.amount ?? submitted?.amount ?? amount, USDC_TOKEN_DECIMALS);
+  const statusMessage = message || (submitted && !busy
+    ? `The ${displayAmount} USDC tip was submitted but isn’t confirmed yet. Check its status before sending another.`
+    : "");
   const recipient = getCommentTipRecipient(author, address ?? null);
   const onBase = client?.chain?.id === COMMENT_TIP_CHAIN_ID;
   const samePayer = address?.toLowerCase() === initialPayer.toLowerCase() &&
@@ -53,19 +58,17 @@ export function CommentTipDialog({
       const hash = await tip.wallet.waitForUserOperationTransaction({ hash: tip.id });
       const receipt = await publicClient.getTransactionReceipt({ hash });
       if (!hasCommentTipTransfer(receipt, tip.payer, tip.recipient, tip.amount)) {
-        setSubmitted(null);
+        onSubmittedChange(null);
         setMessage("The transaction did not confirm this tip. Check your wallet before trying again.");
         return;
       }
-      setMessage("");
-      setTxHash(hash);
+      setConfirmed({ hash, amount: tip.amount });
+      onSubmittedChange(null);
     } catch (error) {
-      if (error instanceof Error && error.message === "Transaction reverted") {
-        setSubmitted(null);
-        setMessage("The transaction was reverted. No tip was sent.");
-      } else {
-        setMessage("The tip was submitted but isn’t confirmed yet. Check its status before sending another.");
-      }
+      // Keep the operation available when the check is inconclusive.
+      if (!(error instanceof Error) || error.message !== "Transaction reverted") return;
+      onSubmittedChange(null);
+      setMessage("The transaction was reverted. No tip was sent.");
     }
   }
 
@@ -75,13 +78,13 @@ export function CommentTipDialog({
     const payer = getAddress(address);
     inFlight.current = true;
     setBusy(true);
-    setLocked(true);
+    setAttempted(true);
     setMessage("");
     try {
       // If the request fails ambiguously, never auto-resubmit a payment.
       const operation = await client.sendUserOperation({ uo: buildCommentTipTransfer(recipient, amount) });
       const tip = { wallet: client, id: operation.hash, payer, recipient, amount };
-      setSubmitted(tip);
+      onSubmittedChange(tip);
       await confirm(tip);
     } catch {
       setMessage("The wallet didn’t confirm submission. Check wallet activity before trying again.");
@@ -95,6 +98,7 @@ export function CommentTipDialog({
     if (!submitted || inFlight.current) return;
     inFlight.current = true;
     setBusy(true);
+    setAttempted(true);
     setMessage("");
     try {
       await confirm(submitted);
@@ -116,12 +120,12 @@ export function CommentTipDialog({
           <DialogDescription>Send USDC directly to this wallet on Base. Network fees may apply.</DialogDescription>
         </DialogHeader>
         <p className="break-all rounded-md bg-muted p-2 font-mono text-xs" aria-label="Recipient wallet">{author}</p>
-        {txHash ? (
+        {confirmed ? (
           <>
             <p role="status">{displayAmount} USDC sent.</p>
             <a
               className="text-sm underline"
-              href={`https://basescan.org/tx/${txHash}`}
+              href={`https://basescan.org/tx/${confirmed.hash}`}
               target="_blank"
               rel="noopener noreferrer"
             >
@@ -139,7 +143,7 @@ export function CommentTipDialog({
                   : "This wallet can’t send a tip to the selected recipient."}
               </p>
             )}
-            {message && <p className="text-sm text-muted-foreground" role="status">{message}</p>}
+            {statusMessage && <p className="text-sm text-muted-foreground" role="status">{statusMessage}</p>}
             <DialogFooter className="gap-2 sm:space-x-0">
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                 {locked ? "Close" : "Cancel"}

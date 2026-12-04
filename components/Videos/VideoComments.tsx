@@ -6,7 +6,7 @@ import { useUser } from "@/lib/wallet/react";
 import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
 import { type Address } from "viem";
 import { Button } from "@/components/ui/button";
-import { CommentTipDialog } from "./CommentTipDialog";
+import { CommentTipDialog, type SubmittedTip } from "./CommentTipDialog";
 import { CommentPennyTipButton } from "./CommentPennyTipButton";
 import { getCommentTipRecipient, type CommentTipCents } from "@/lib/video/comment-tip";
 import { CommentHeartBitButton } from "@/components/heartbit/CommentHeartBitButton";
@@ -73,7 +73,11 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
   const [loadingReplies, setLoadingReplies] = useState<Set<number>>(new Set());
   const [replies, setReplies] = useState<Record<number, any[]>>({});
 
-  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: string; isReply: boolean; cents: CommentTipCents } | null>(null);
+  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: Address; isReply: boolean; cents: CommentTipCents } | null>(null);
+  const [pendingTips, setPendingTips] = useState(() => new Map<string, SubmittedTip>());
+  const tipKey = tipTarget
+    ? `${tipTarget.payer.toLowerCase()}:${tipTarget.author.toLowerCase()}`
+    : null;
   const tipTrigger = useRef<HTMLButtonElement | null>(null);
 
   const user = useUser();
@@ -81,14 +85,15 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
   const userAddress = smartAccountAddress || user?.address || null;
 
   const renderTipAction = (author: string, isReply = false) => {
-    const recipient = getCommentTipRecipient(author, userAddress);
-    if (!recipient || !userAddress) return null;
+    if (!smartAccountAddress) return null;
+    const recipient = getCommentTipRecipient(author, smartAccountAddress);
+    if (!recipient) return null;
     return (
       <CommentPennyTipButton
         isReply={isReply}
         onPick={(cents, trigger) => {
           tipTrigger.current = trigger;
-          setTipTarget({ author: recipient, payer: userAddress, isReply, cents });
+          setTipTarget({ author: recipient, payer: smartAccountAddress, isReply, cents });
         }}
       />
     );
@@ -526,12 +531,22 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
         )}
       </div>
 
-      {tipTarget && (
+      {tipTarget && tipKey && (
         <CommentTipDialog
+          key={tipKey}
           author={tipTarget.author}
           initialPayer={tipTarget.payer}
           isReply={tipTarget.isReply}
           cents={tipTarget.cents}
+          submitted={pendingTips.get(tipKey) ?? null}
+          onSubmittedChange={(tip) => {
+            setPendingTips((previous) => {
+              const next = new Map(previous);
+              if (tip) next.set(tipKey, tip);
+              else next.delete(tipKey);
+              return next;
+            });
+          }}
           onClose={() => setTipTarget(null)}
           returnFocus={() => tipTrigger.current?.focus()}
         />
