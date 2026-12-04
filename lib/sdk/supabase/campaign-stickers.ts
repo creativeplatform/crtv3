@@ -171,3 +171,15 @@ export async function listStickerTipsForVideo(
   if (error) throw error;
   return (data as StickerTipRow[]) ?? [];
 }
+
+/** Sum every recorded tip for this video/stream, not just the latest ledger page. */
+export async function getStickerTipTotalUsdc(videoId: string): Promise<string> {
+  const { data, error } = await db().rpc("get_sticker_tip_total_usdc", {
+    p_video_id: videoId,
+  });
+  if (error) throw error;
+  if (typeof data !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(data)) {
+    throw new Error("Invalid tip total");
+  }
+  return data;
+}

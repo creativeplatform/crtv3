@@ -198,7 +198,7 @@ export function LiveTokenPanel({
               {showTipButton ? (
                 <>
                   <HeartBitProvider chain="0x2105">
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-2">
                       <HeartBitTipButton
                         videoId={tipVideoId}
                         creatorAddress={creatorAddress}

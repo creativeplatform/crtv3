@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -15,6 +16,10 @@ import {
   useStreamTipEvents,
   type StreamTipEvent,
 } from "@/lib/hooks/live/useStreamTipEvents";
+
+// A busy stream uses at most six automatic requests per minute. The API’s
+// 20-request allowance also covers opening the ledger and wallet-history reads.
+const LIVE_SUMMARY_REFRESH_MS = 10_000;
 
 type TipRow = {
   id: string;
@@ -29,8 +34,10 @@ type TipRow = {
 
 type TipLedgerDrawerProps = {
   videoId: string;
-  /** When true, append new tips via Supabase Realtime while the sheet is open. */
+  /** When true, refresh the total and append incoming ledger entries via Realtime. */
   liveUpdates?: boolean;
+  /** Bump after the local tipper records a tip, even if Realtime is not active. */
+  refreshKey?: number;
 };
 
 function tipFromEvent(tip: StreamTipEvent): TipRow {
@@ -52,19 +59,64 @@ function streamIdFromVideoId(videoId: string): string | null {
   return videoId.slice("stream:".length) || null;
 }
 
-export function TipLedgerDrawer({
+function formatUsdc(value: string): string {
+  const [integer, fraction = ""] = value.split(".");
+  const decimals = fraction.replace(/0+$/, "").padEnd(2, "0");
+  return `${integer.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${decimals}`;
+}
+
+export function TipLedgerDrawer(props: TipLedgerDrawerProps) {
+  return <TipLedgerDrawerContent key={props.videoId} {...props} />;
+}
+
+function TipLedgerDrawerContent({
   videoId,
   liveUpdates = false,
+  refreshKey = 0,
 }: TipLedgerDrawerProps) {
   const [open, setOpen] = useState(false);
   const [tips, setTips] = useState<TipRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [ledgerError, setLedgerError] = useState(false);
+  const [totalUsdc, setTotalUsdc] = useState<string | null>(null);
+  const [totalError, setTotalError] = useState(false);
+  const [summaryRevision, setSummaryRevision] = useState(0);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/stickers/tips?videoId=${encodeURIComponent(videoId)}&summary=1`,
+          { signal: controller.signal, cache: "no-store" },
+        );
+        if (!res.ok) throw new Error("Failed to load tip total");
+        const { totalUsdc: total } = await res.json();
+        if (typeof total !== "string" || !/^\d+(?:\.\d{1,6})?$/.test(total)) {
+          throw new Error("Invalid tip total");
+        }
+        if (!controller.signal.aborted) {
+          setTotalUsdc(total);
+          setTotalError(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) setTotalError(true);
+      }
+    })();
+    return () => controller.abort();
+  }, [videoId, refreshKey, summaryRevision]);
+
+  useEffect(() => () => {
+    if (refreshTimer.current !== null) clearTimeout(refreshTimer.current);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     (async () => {
       setLoading(true);
+      setLedgerError(false);
       try {
         const res = await fetch(
           `/api/stickers/tips?videoId=${encodeURIComponent(videoId)}`
@@ -73,9 +125,18 @@ export function TipLedgerDrawer({
           throw new Error(`Failed to load tip ledger (${res.status})`);
         }
         const json = await res.json();
-        if (!cancelled) setTips(json.tips ?? []);
+        if (!cancelled) {
+          setTips((current) => {
+            const rows: TipRow[] = json.tips ?? [];
+            const latest = new Map(rows.map((row) => [row.id, row]));
+            for (const row of current) if (!latest.has(row.id)) latest.set(row.id, row);
+            return [...latest.values()]
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
+              .slice(0, 100);
+          });
+        }
       } catch {
-        if (!cancelled) setTips([]);
+        if (!cancelled) setLedgerError(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -83,41 +144,75 @@ export function TipLedgerDrawer({
     return () => {
       cancelled = true;
     };
-  }, [open, videoId]);
+  }, [open, videoId, refreshKey]);
 
   const onLiveTip = useCallback((tip: StreamTipEvent) => {
-    setTips((prev) => {
-      if (prev.some((t) => t.id === tip.id)) return prev;
-      return [tipFromEvent(tip), ...prev];
-    });
-  }, []);
+    if (open) {
+      setTips((prev) => (
+        prev.some((row) => row.id === tip.id)
+          ? prev
+          : [tipFromEvent(tip), ...prev].slice(0, 100)
+      ));
+    }
+    // Batch bursts and refetch the authoritative total rather than adding
+    // events locally, which could double-count a row already in the snapshot.
+    if (refreshTimer.current === null) {
+      refreshTimer.current = setTimeout(() => {
+        refreshTimer.current = null;
+        setSummaryRevision((revision) => revision + 1);
+      }, LIVE_SUMMARY_REFRESH_MS);
+    }
+  }, [open]);
 
   const streamId = streamIdFromVideoId(videoId);
-  useStreamTipEvents(streamId, onLiveTip, liveUpdates && open && !!streamId);
+  useStreamTipEvents(streamId, onLiveTip, liveUpdates && !!streamId);
+
+  const totalLabel =
+    totalUsdc !== null ? `${formatUsdc(totalUsdc)} USDC`
+      : totalError ? "Unavailable" : "…";
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="gap-1.5">
-          <ListOrdered className="h-4 w-4" />
-          Tip ledger
-        </Button>
-      </SheetTrigger>
+    <Sheet open={open} onOpenChange={(nextOpen) => {
+      setOpen(nextOpen);
+      if (nextOpen) {
+        setTips([]);
+        setSummaryRevision((revision) => revision + 1);
+      }
+    }}>
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-0.5">
+        <p className="max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]" aria-live={liveUpdates ? "off" : "polite"}>
+          Recorded tips: <span className="font-medium tabular-nums text-foreground">{totalLabel}</span>
+          {totalError && totalUsdc !== null && <span className="sr-only"> (last available total)</span>}
+        </p>
+        <SheetTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="gap-1.5">
+            <ListOrdered className="h-4 w-4" />
+            Tip ledger
+          </Button>
+        </SheetTrigger>
+      </div>
       <SheetContent className="w-full sm:max-w-lg overflow-y-auto">
         <SheetHeader>
           <SheetTitle>Tip ledger</SheetTitle>
+          <SheetDescription className="text-left [overflow-wrap:anywhere]">
+            Total recorded tips: <strong className="tabular-nums">{totalLabel}</strong>
+            {totalError && totalUsdc !== null ? " (last available total)" : ""}
+            <span className="block">Showing up to 100 recent tips.</span>
+          </SheetDescription>
         </SheetHeader>
         <div className="mt-4 space-y-2">
           {loading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : ledgerError ? (
+            <p className="text-sm text-muted-foreground">Couldn’t load the tip ledger. Try reopening it.</p>
           ) : tips.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No tips yet for this video.
+              No tips yet for this {streamId ? "stream" : "video"}.
             </p>
           ) : (
             <div className="rounded-md border">
               {/** Desktop / wide table — swipeable on small screens */}
-              <div className="overflow-x-auto">
+              <div className="hidden overflow-x-auto sm:block">
                 <table className="w-full min-w-[520px] text-xs">
                   <thead className="bg-muted/50">
                     <tr className="text-muted-foreground">

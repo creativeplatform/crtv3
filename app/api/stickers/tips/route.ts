@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isAddress } from "viem";
 import { z } from "zod";
 import {
+  getStickerTipTotalUsdc,
   insertStickerTip,
   listStickerTipsForVideo,
 } from "@/lib/sdk/supabase/campaign-stickers";
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** GET ?videoId= — list tip ledger for a video (public read) */
+/** Public read: recent ledger rows, or the full recorded USDC total with summary=1. */
 export async function GET(req: NextRequest) {
   const rl = await rateLimiters.generous(req);
   if (rl) return rl;
@@ -92,6 +93,11 @@ export async function GET(req: NextRequest) {
     if (!videoId) {
       return NextResponse.json({ error: "videoId required" }, { status: 400 });
     }
+    if (req.nextUrl.searchParams.get("summary") === "1") {
+      const totalUsdc = await getStickerTipTotalUsdc(videoId);
+      return NextResponse.json({ totalUsdc });
+    }
+
     const wallet = req.nextUrl.searchParams.get("wallet");
     const tips = await listStickerTipsForVideo(videoId, wallet ?? undefined);
     return NextResponse.json({ tips });

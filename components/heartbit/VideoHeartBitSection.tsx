@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { HeartBitProvider } from "@/components/heartbit/HeartBitProvider";
 import { HeartBitTipButton } from "@/components/heartbit/HeartBitTipButton";
 import { StickerEngagementChips } from "@/components/heartbit/StickerEngagementChips";
@@ -20,6 +22,7 @@ export function VideoHeartBitSection({
   videoIpfsHash,
   creatorAddress,
 }: VideoHeartBitSectionProps) {
+  const [tipRevision, setTipRevision] = useState(0);
   if (!creatorAddress) return null;
 
   return (
@@ -32,13 +35,14 @@ export function VideoHeartBitSection({
               Hold heart · $0.01/s · tip again anytime
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
             <HeartBitTipButton
               videoId={videoId}
               videoIpfsHash={videoIpfsHash}
               creatorAddress={creatorAddress}
+              onTipSuccess={() => setTipRevision((revision) => revision + 1)}
             />
-            <TipLedgerDrawer videoId={videoId} />
+            <TipLedgerDrawer videoId={videoId} refreshKey={tipRevision} />
           </div>
         </div>
         <StickerEngagementChips
