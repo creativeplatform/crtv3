@@ -3,7 +3,6 @@ import {
   getAddress,
   isAddress,
   parseEventLogs,
-  parseUnits,
   zeroAddress,
   type Address,
   type TransactionReceipt,
@@ -20,12 +19,15 @@ export function getCommentTipRecipient(author: string, sender: string | null): A
   return recipient === zeroAddress || recipient === getAddress(sender) ? null : recipient;
 }
 
-export function parseCommentTipAmount(value: string): bigint | null {
-  // Validate precision before parseUnits, which can round excess digits.
-  const decimal = value.trim().replace(",", ".");
-  if (!/^\d{0,9}(?:\.\d{1,6})?$/.test(decimal) || !decimal) return null;
-  const raw = parseUnits(decimal, usdc.decimals);
-  return raw > 0n ? raw : null;
+export const COMMENT_TIP_MAX_CENTS = 5;
+export type CommentTipCents = 1 | 2 | 3 | 4 | 5;
+
+export function getCommentTipCents(durationMs: number): CommentTipCents {
+  return Math.min(COMMENT_TIP_MAX_CENTS, Math.max(1, Math.floor(durationMs / 1000))) as CommentTipCents;
+}
+
+export function getCommentTipAmount(cents: CommentTipCents): bigint {
+  return BigInt(cents) * 10_000n; // One cent in six-decimal USDC.
 }
 
 export function buildCommentTipTransfer(recipient: Address, amount: bigint) {

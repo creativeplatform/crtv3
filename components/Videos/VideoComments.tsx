@@ -7,7 +7,8 @@ import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
 import { type Address } from "viem";
 import { Button } from "@/components/ui/button";
 import { CommentTipDialog } from "./CommentTipDialog";
-import { getCommentTipRecipient } from "@/lib/video/comment-tip";
+import { CommentPennyTipButton } from "./CommentPennyTipButton";
+import { getCommentTipRecipient, type CommentTipCents } from "@/lib/video/comment-tip";
 import { CommentHeartBitButton } from "@/components/heartbit/CommentHeartBitButton";
 import { HeartBitProvider } from "@/components/heartbit/HeartBitProvider";
 import { Input } from "@/components/ui/input";
@@ -72,7 +73,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
   const [loadingReplies, setLoadingReplies] = useState<Set<number>>(new Set());
   const [replies, setReplies] = useState<Record<number, any[]>>({});
 
-  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: string; isReply: boolean } | null>(null);
+  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: string; isReply: boolean; cents: CommentTipCents } | null>(null);
   const tipTrigger = useRef<HTMLButtonElement | null>(null);
 
   const user = useUser();
@@ -83,17 +84,13 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
     const recipient = getCommentTipRecipient(author, userAddress);
     if (!recipient || !userAddress) return null;
     return (
-      <Button
-        type="button" variant="ghost" size="sm"
-        className={isReply ? "h-10 text-xs sm:h-6" : "h-11 text-xs sm:h-8"}
-        aria-label={isReply ? "Tip reply author" : "Tip commenter"}
-        onClick={(event) => {
-          tipTrigger.current = event.currentTarget;
-          setTipTarget({ author: recipient, payer: userAddress, isReply });
+      <CommentPennyTipButton
+        isReply={isReply}
+        onPick={(cents, trigger) => {
+          tipTrigger.current = trigger;
+          setTipTarget({ author: recipient, payer: userAddress, isReply, cents });
         }}
-      >
-        Tip
-      </Button>
+      />
     );
   };
 
@@ -534,6 +531,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
           author={tipTarget.author}
           initialPayer={tipTarget.payer}
           isReply={tipTarget.isReply}
+          cents={tipTarget.cents}
           onClose={() => setTipTarget(null)}
           returnFocus={() => tipTrigger.current?.focus()}
         />

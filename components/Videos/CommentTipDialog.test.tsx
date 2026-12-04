@@ -41,7 +41,7 @@ describe("CommentTipDialog", () => {
         topics: encodeEventTopics({
           abi: usdc.abi, eventName: "Transfer", args: { from: wallet.account.address as `0x${string}`, to: author },
         }),
-        data: encodeAbiParameters([{ type: "uint256" }], [1_250_000n]),
+        data: encodeAbiParameters([{ type: "uint256" }], [30_000n]),
       }],
     });
     container = document.createElement("div");
@@ -57,16 +57,8 @@ describe("CommentTipDialog", () => {
 
   async function render(isReply = false) {
     await act(async () => root.render(
-      <CommentTipDialog author={author} initialPayer="0x1111111111111111111111111111111111111111" isReply={isReply} onClose={onClose} returnFocus={returnFocus} />,
+      <CommentTipDialog author={author} initialPayer="0x1111111111111111111111111111111111111111" isReply={isReply} cents={3} onClose={onClose} returnFocus={returnFocus} />,
     ));
-  }
-
-  async function enter(value: string) {
-    const input = document.querySelector("input")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
   }
 
   async function submitTwice() {
@@ -79,42 +71,45 @@ describe("CommentTipDialog", () => {
 
   it("previews the author and amount without spending, then confirms just one transfer", async () => {
     await render(true);
-    await enter("1.25");
     expect(document.body.textContent).toContain("Tip reply author");
     expect(document.body.textContent).toContain(author);
-    expect(document.body.textContent).toContain("Send 1.25 USDC");
+    expect(document.body.textContent).toContain("Send 0.03 USDC");
+    expect(document.querySelector("input")).toBeNull();
     expect(wallet.sendUserOperation).not.toHaveBeenCalled();
 
     await submitTwice();
     expect(wallet.sendUserOperation).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain("1.25 USDC sent.");
+    expect(document.body.textContent).toContain("0.03 USDC sent.");
     expect(document.querySelector("a")?.href).toBe(`https://basescan.org/tx/${txHash}`);
   });
 
-  it("does not send on the wrong chain or send a rounded amount", async () => {
+  it("does not send on the wrong chain or after the wallet changes", async () => {
     wallet.chain.id = 1;
     await render();
-    await enter("1.25");
     await submitTwice();
     expect(wallet.sendUserOperation).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("Switch your wallet to Base");
     wallet.chain.id = 8453;
-    await render();
-    await enter("1.2500001");
-    await submitTwice();
-    expect(wallet.sendUserOperation).not.toHaveBeenCalled();
+    wallet.account.address = "0x3333333333333333333333333333333333333333";
+    try {
+      await render();
+      await submitTwice();
+      expect(wallet.sendUserOperation).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("Your wallet changed");
+    } finally {
+      wallet.account.address = "0x1111111111111111111111111111111111111111";
+    }
   });
 
   it("checks an uncertain receipt without sending another payment", async () => {
     wallet.waitForUserOperationTransaction.mockRejectedValueOnce(new Error("Timeout"));
     await render();
-    await enter("1.25");
     await submitTwice();
     expect(document.body.textContent).toContain("isn’t confirmed yet");
     const check = [...document.querySelectorAll("button")].find((button) => button.textContent === "Check status");
     expect(check).toBeDefined();
     await act(async () => check!.click());
     expect(wallet.sendUserOperation).toHaveBeenCalledTimes(1);
-    expect(document.body.textContent).toContain("1.25 USDC sent.");
+    expect(document.body.textContent).toContain("0.03 USDC sent.");
   });
 });

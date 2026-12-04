@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useId, useRef, useState, type FormEvent } from "react";
+import React, { useRef, useState, type FormEvent } from "react";
 import { formatUnits, getAddress, type Address, type Hash } from "viem";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
@@ -13,7 +12,7 @@ import { useSmartAccountClient } from "@/lib/wallet/react";
 import type { CompatSmartAccountClient } from "@/lib/wallet/smart-wallet-client";
 import {
   buildCommentTipTransfer, COMMENT_TIP_CHAIN_ID, getCommentTipRecipient,
-  hasCommentTipTransfer, parseCommentTipAmount,
+  hasCommentTipTransfer, getCommentTipAmount, type CommentTipCents,
 } from "@/lib/video/comment-tip";
 
 type SubmittedTip = {
@@ -25,26 +24,25 @@ type SubmittedTip = {
 };
 
 export function CommentTipDialog({
-  author, initialPayer, isReply, onClose, returnFocus,
+  author, initialPayer, isReply, cents, onClose, returnFocus,
 }: {
   author: Address;
   initialPayer: string;
   isReply: boolean;
+  cents: CommentTipCents;
   onClose: () => void;
   returnFocus: () => void;
 }) {
   const { client, address } = useSmartAccountClient();
-  const inputId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [locked, setLocked] = useState(false);
   const [submitted, setSubmitted] = useState<SubmittedTip | null>(null);
   const [txHash, setTxHash] = useState<Hash | null>(null);
   const [message, setMessage] = useState("");
   const inFlight = useRef(false);
-  const amount = parseCommentTipAmount(input);
-  const displayAmount = amount === null ? null : formatUnits(amount, USDC_TOKEN_DECIMALS);
+  const amount = getCommentTipAmount(cents);
+  const displayAmount = formatUnits(amount, USDC_TOKEN_DECIMALS);
   const recipient = getCommentTipRecipient(author, address ?? null);
   const onBase = client?.chain?.id === COMMENT_TIP_CHAIN_ID;
   const samePayer = address?.toLowerCase() === initialPayer.toLowerCase() &&
@@ -73,7 +71,7 @@ export function CommentTipDialog({
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || locked || !client || !onBase || !samePayer || !address || !recipient || amount === null) return;
+    if (inFlight.current || locked || !client || !onBase || !samePayer || !address || !recipient) return;
     const payer = getAddress(address);
     inFlight.current = true;
     setBusy(true);
@@ -133,18 +131,14 @@ export function CommentTipDialog({
           </>
         ) : (
           <form className="min-w-0 space-y-3" onSubmit={send}>
-            <label className="block text-sm font-medium" htmlFor={inputId}>Amount (USDC)</label>
-            <Input
-              id={inputId} inputMode="decimal" autoComplete="off" placeholder="0.00" maxLength={16}
-              value={input} disabled={locked} onChange={(event) => setInput(event.target.value)}
-            />
-            {!locked && <p className="text-xs text-muted-foreground">
-              {!client || !address ? "Connect your wallet to tip."
-                : !samePayer ? "Your wallet changed. Reopen the tip to continue."
-                : !onBase ? "Switch your wallet to Base to tip."
-                : !recipient ? "This wallet can’t send a tip to the selected recipient."
-                : "Enter an amount with up to six decimal places."}
-            </p>}
+            {!locked && (!client || !address || !samePayer || !onBase || !recipient) && (
+              <p className="text-xs text-muted-foreground">
+                {!client || !address ? "Connect your wallet to tip."
+                  : !samePayer ? "Your wallet changed. Reopen the tip to continue."
+                  : !onBase ? "Switch your wallet to Base to tip."
+                  : "This wallet can’t send a tip to the selected recipient."}
+              </p>
+            )}
             {message && <p className="text-sm text-muted-foreground" role="status">{message}</p>}
             <DialogFooter className="gap-2 sm:space-x-0">
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
@@ -155,9 +149,9 @@ export function CommentTipDialog({
                   ? <Button type="button" onClick={checkStatus}>Check status</Button>
                   : <Button
                       type="submit"
-                      disabled={locked || !recipient || !onBase || !samePayer || displayAmount === null}
+                      disabled={locked || !recipient || !onBase || !samePayer}
                     >
-                      {busy ? (submitted ? "Checking tip…" : "Sending tip…") : displayAmount ? `Send ${displayAmount} USDC` : "Send tip"}
+                      {busy ? (submitted ? "Checking tip…" : "Sending tip…") : `Send ${displayAmount} USDC`}
                     </Button>
               ) : null}
             </DialogFooter>

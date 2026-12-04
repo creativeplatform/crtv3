@@ -4,7 +4,7 @@ import {
 } from "viem";
 import { getUsdcTokenContract } from "@/lib/contracts/USDCToken";
 import {
-  buildCommentTipTransfer, getCommentTipRecipient, hasCommentTipTransfer, parseCommentTipAmount,
+  buildCommentTipTransfer, getCommentTipRecipient, hasCommentTipTransfer, getCommentTipCents, getCommentTipAmount,
 } from "./comment-tip";
 
 const sender = "0x1111111111111111111111111111111111111111";
@@ -13,12 +13,12 @@ const other = "0x3333333333333333333333333333333333333333";
 const usdc = getUsdcTokenContract("base");
 
 describe("comment tips", () => {
-  it("accepts an exact USDC amount and rejects amounts that would be rounded or signed", () => {
-    expect(parseCommentTipAmount("1.23")).toBe(1_230_000n);
-    expect(parseCommentTipAmount(",000001")).toBe(1n);
-    for (const value of ["", ".", "0", "0.0000009", "1.0000009", "-1", "1e2", "1,000.00"]) {
-      expect(parseCommentTipAmount(value)).toBeNull();
-    }
+  it("selects a penny for a tap, one cent per full second, and caps at five", () => {
+    const times = [0, 150, 999, 1000, 1999, 2000, 3000, 4000, 5000, 60_000];
+    expect(times.map(getCommentTipCents)).toEqual([1, 1, 1, 1, 1, 2, 3, 4, 5, 5]);
+    expect(times.map((ms) => getCommentTipAmount(getCommentTipCents(ms)))).toEqual(
+      [10_000n, 10_000n, 10_000n, 10_000n, 10_000n, 20_000n, 30_000n, 40_000n, 50_000n, 50_000n],
+    );
   });
 
   it("only offers a tip to a different, valid nonzero wallet", () => {
