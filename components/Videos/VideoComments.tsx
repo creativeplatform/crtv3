@@ -4,7 +4,10 @@ import React, { useState, useRef, useEffect } from "react";
 import { useVideoComments } from "@/lib/hooks/video/useVideoComments";
 import { useUser } from "@/lib/wallet/react";
 import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
+import { type Address } from "viem";
 import { Button } from "@/components/ui/button";
+import { CommentTipDialog } from "./CommentTipDialog";
+import { getCommentTipRecipient } from "@/lib/video/comment-tip";
 import { CommentHeartBitButton } from "@/components/heartbit/CommentHeartBitButton";
 import { HeartBitProvider } from "@/components/heartbit/HeartBitProvider";
 import { Input } from "@/components/ui/input";
@@ -69,9 +72,30 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
   const [loadingReplies, setLoadingReplies] = useState<Set<number>>(new Set());
   const [replies, setReplies] = useState<Record<number, any[]>>({});
 
+  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: string; isReply: boolean } | null>(null);
+  const tipTrigger = useRef<HTMLButtonElement | null>(null);
+
   const user = useUser();
   const { address: smartAccountAddress } = useModularAccount();
   const userAddress = smartAccountAddress || user?.address || null;
+
+  const renderTipAction = (author: string, isReply = false) => {
+    const recipient = getCommentTipRecipient(author, userAddress);
+    if (!recipient || !userAddress) return null;
+    return (
+      <Button
+        type="button" variant="ghost" size="sm"
+        className={isReply ? "h-10 text-xs sm:h-6" : "h-11 text-xs sm:h-8"}
+        aria-label={isReply ? "Tip reply author" : "Tip commenter"}
+        onClick={(event) => {
+          tipTrigger.current = event.currentTarget;
+          setTipTarget({ author: recipient, payer: userAddress, isReply });
+        }}
+      >
+        Tip
+      </Button>
+    );
+  };
 
   const {
     comments,
@@ -343,6 +367,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
                               count={comment.likes_count}
                               onToggle={async () => { await toggleLike(comment.id); }}
                             />
+                            {renderTipAction(comment.commenter_address)}
                             <Button
                               variant="ghost"
                               size="sm"
@@ -459,7 +484,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
                             <p className="text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
                               {reply.content}
                             </p>
-                            <div className="flex items-center gap-3 mt-1">
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
                               <CommentHeartBitButton
                                 videoAssetId={videoAssetId}
                                 commentId={reply.id}
@@ -477,6 +502,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
                                   }));
                                 }}
                               />
+                              {renderTipAction(reply.commenter_address, true)}
                             </div>
                           </div>
                         </div>
@@ -502,6 +528,16 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
           </>
         )}
       </div>
+
+      {tipTarget && (
+        <CommentTipDialog
+          author={tipTarget.author}
+          initialPayer={tipTarget.payer}
+          isReply={tipTarget.isReply}
+          onClose={() => setTipTarget(null)}
+          returnFocus={() => tipTrigger.current?.focus()}
+        />
+      )}
 
       {/* New Comment Input */}
       <div className="border-t p-3 sm:p-4">
