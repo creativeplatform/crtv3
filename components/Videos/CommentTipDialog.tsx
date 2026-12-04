@@ -1,110 +1,178 @@
 "use client";
 
+import { usePrivy } from "@privy-io/react-auth";
 import React, { useRef, useState, type FormEvent } from "react";
-import { formatUnits, getAddress, type Address, type Hash } from "viem";
+import { BaseError, UserRejectedRequestError, formatUnits, type Address } from "viem";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
+import { useWalletAuth, type AuthHeaders } from "@/lib/auth/useWalletAuth";
 import { USDC_TOKEN_DECIMALS } from "@/lib/contracts/USDCToken";
-import { publicClient } from "@/lib/viem";
 import { useSmartAccountClient } from "@/lib/wallet/react";
-import type { CompatSmartAccountClient } from "@/lib/wallet/smart-wallet-client";
 import {
-  buildCommentTipTransfer, COMMENT_TIP_CHAIN_ID, getCommentTipRecipient,
-  hasCommentTipTransfer, getCommentTipAmount, type CommentTipCents,
+  buildCommentTipTransfer, COMMENT_TIP_CHAIN_ID, getCommentTipRecipient, getCommentTipAmount,
+  type CommentTipCents, type CommentTipRecord, type CommentTipStatus,
 } from "@/lib/video/comment-tip";
 
-export type SubmittedTip = {
-  wallet: CompatSmartAccountClient;
-  id: string;
-  payer: Address;
-  recipient: Address;
-  amount: bigint;
+type TipResult = {
+  tip: CommentTipRecord | null;
+  reserved?: boolean;
+  invalid?: boolean;
+  error?: string;
 };
 
 export function CommentTipDialog({
-  author, initialPayer, isReply, cents, submitted, onSubmittedChange, onClose, returnFocus,
+  commentId, author, initialPayer, isReply, cents, status, tip, onTipChange, onClose, returnFocus,
 }: {
+  commentId: number;
   author: Address;
   initialPayer: Address;
   isReply: boolean;
   cents: CommentTipCents;
-  submitted: SubmittedTip | null;
-  onSubmittedChange: (tip: SubmittedTip | null) => void;
+  status?: CommentTipStatus;
+  tip: CommentTipRecord | null;
+  onTipChange: (tip: CommentTipRecord | null) => void;
   onClose: () => void;
   returnFocus: () => void;
 }) {
   const { client, address } = useSmartAccountClient();
+  const { getAccessToken } = usePrivy();
+  const { getAuthHeaders } = useWalletAuth();
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [attempted, setAttempted] = useState(false);
-  const [confirmed, setConfirmed] = useState<{ hash: Hash; amount: bigint } | null>(null);
-  const [message, setMessage] = useState("");
   const inFlight = useRef(false);
-  const amount = getCommentTipAmount(cents);
-  const locked = attempted || submitted !== null;
-  const displayAmount = formatUnits(confirmed?.amount ?? submitted?.amount ?? amount, USDC_TOKEN_DECIMALS);
-  const statusMessage = message || (submitted && !busy
-    ? `The ${displayAmount} USDC tip was submitted but isn’t confirmed yet. Check its status before sending another.`
-    : "");
+  const [activity, setActivity] = useState<"send" | "check" | null>(null);
+  const busy = activity !== null;
+  const [message, setMessage] = useState("");
   const recipient = getCommentTipRecipient(author, address ?? null);
   const onBase = client?.chain?.id === COMMENT_TIP_CHAIN_ID;
-  const samePayer = address?.toLowerCase() === initialPayer.toLowerCase() &&
-    client?.account.address.toLowerCase() === initialPayer.toLowerCase();
+  const payer = initialPayer.toLowerCase();
+  const samePayer = address?.toLowerCase() === payer && client?.account.address.toLowerCase() === payer;
+  const activeWallet = useRef({ address, client, onBase });
+  activeWallet.current = { address, client, onBase };
+  const displayAmount = formatUnits(getCommentTipAmount(tip?.cents ?? cents), USDC_TOKEN_DECIMALS);
+  const locked = status !== undefined || tip !== null;
+  const confirmed = status === "confirmed" || !!tip?.tx_hash;
 
-  async function confirm(tip: SubmittedTip) {
+  async function requestTip(headers: AuthHeaders, action: string, fields = {}): Promise<TipResult> {
+    if (headers["X-Wallet-Address"].toLowerCase() !== payer) {
+      throw new Error("Your wallet changed. Reopen the tip to continue.");
+    }
+    const token = await getAccessToken();
+    if (!token) throw new Error("Sign in to tip.");
+    const response = await fetch("/api/video-comments/tips", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action, commentId, ...fields }),
+    });
+    const result: TipResult = await response.json();
+    if (!response.ok) throw new Error(result.error ?? "Tip status is temporarily unavailable.");
+    return result;
+  }
+
+  async function confirm(headers: AuthHeaders, submitted: CommentTipRecord) {
+    if (!client || !submitted.operation_id) return;
+    let hash;
     try {
-      const hash = await tip.wallet.waitForUserOperationTransaction({ hash: tip.id });
-      const receipt = await publicClient.getTransactionReceipt({ hash });
-      if (!hasCommentTipTransfer(receipt, tip.payer, tip.recipient, tip.amount)) {
-        onSubmittedChange(null);
-        setMessage("The transaction did not confirm this tip. Check your wallet before trying again.");
+      hash = await client.waitForUserOperationTransaction({ hash: submitted.operation_id });
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== "Transaction reverted") {
+        setMessage("The tip was submitted but isn’t confirmed yet. Check its status again.");
         return;
       }
-      setConfirmed({ hash, amount: tip.amount });
-      onSubmittedChange(null);
-    } catch (error) {
-      // Keep the operation available when the check is inconclusive.
-      if (!(error instanceof Error) || error.message !== "Transaction reverted") return;
-      onSubmittedChange(null);
-      setMessage("The transaction was reverted. No tip was sent.");
+      const result = await requestTip(headers, "release", { reservationId: submitted.reservation_id });
+      onTipChange(result.tip);
+      if (!result.tip) setMessage("The transaction was reverted. No tip was sent.");
+      return;
+    }
+
+    const result = await requestTip(headers, "confirm", { reservationId: submitted.reservation_id, txHash: hash });
+    onTipChange(result.tip);
+    if (result.invalid && !result.tip) {
+      setMessage("The transaction did not confirm this tip. Check your wallet before trying again.");
     }
   }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (inFlight.current || locked || !client || !onBase || !samePayer || !address || !recipient) return;
-    const payer = getAddress(address);
+    if (inFlight.current || locked || !client || !onBase || !samePayer || !recipient) return;
     inFlight.current = true;
-    setBusy(true);
-    setAttempted(true);
+    setActivity("send");
     setMessage("");
     try {
-      // If the request fails ambiguously, never auto-resubmit a payment.
-      const operation = await client.sendUserOperation({ uo: buildCommentTipTransfer(recipient, amount) });
-      const tip = { wallet: client, id: operation.hash, payer, recipient, amount };
-      onSubmittedChange(tip);
-      await confirm(tip);
-    } catch {
-      setMessage("The wallet didn’t confirm submission. Check wallet activity before trying again.");
+      const headers = await getAuthHeaders();
+      const { tip: reservation, reserved } = await requestTip(headers, "reserve", { cents });
+      onTipChange(reservation);
+      if (!reserved || !reservation) return;
+
+      const latest = activeWallet.current;
+      if (latest.address?.toLowerCase() !== payer || latest.client !== client || !latest.onBase ||
+        reservation.recipient.toLowerCase() !== recipient.toLowerCase()) {
+        const result = await requestTip(headers, "release", { reservationId: reservation.reservation_id });
+        onTipChange(result.tip);
+        setMessage("Your wallet or the recipient changed. Reopen the tip to continue.");
+        return;
+      }
+
+      let operation;
+      try {
+        operation = await client.sendUserOperation({
+          uo: buildCommentTipTransfer(reservation.recipient, getCommentTipAmount(reservation.cents)),
+        });
+      } catch (error) {
+        const userRejected = error instanceof UserRejectedRequestError ||
+          (error instanceof BaseError && error.walk((cause) => cause instanceof UserRejectedRequestError) instanceof UserRejectedRequestError);
+        if (userRejected) {
+          const result = await requestTip(headers, "release", { reservationId: reservation.reservation_id });
+          onTipChange(result.tip);
+        }
+        setMessage(userRejected ? "The wallet declined the tip." : "The wallet didn’t confirm submission. Check wallet activity before trying again.");
+        return;
+      }
+      const submitted = { ...reservation, operation_id: operation.hash };
+      onTipChange(submitted);
+      await requestTip(headers, "submitted", {
+        reservationId: submitted.reservation_id, operationId: operation.hash,
+      });
+      await confirm(headers, submitted);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Tip status is temporarily unavailable.");
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      setActivity(null);
     }
   }
 
   async function checkStatus() {
-    if (!submitted || inFlight.current) return;
+    if (inFlight.current || !samePayer || !onBase) return;
     inFlight.current = true;
-    setBusy(true);
-    setAttempted(true);
+    setActivity("check");
     setMessage("");
     try {
-      await confirm(submitted);
+      const headers = await getAuthHeaders();
+      const { tip: savedTip } = await requestTip(headers, "status");
+      if (!savedTip || savedTip.tx_hash) {
+        onTipChange(savedTip);
+        return;
+      }
+
+      const operationId = savedTip.operation_id ??
+        (tip?.reservation_id === savedTip.reservation_id ? tip.operation_id : null);
+      if (!operationId) {
+        setMessage("This tip is awaiting wallet confirmation. Check your wallet activity for this payment.");
+        return;
+      }
+      if (!savedTip.operation_id) {
+        await requestTip(headers, "submitted", { reservationId: savedTip.reservation_id, operationId });
+      }
+      const submitted = { ...savedTip, operation_id: operationId };
+      onTipChange(submitted);
+      await confirm(headers, submitted);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Tip status is temporarily unavailable.");
     } finally {
       inFlight.current = false;
-      setBusy(false);
+      setActivity(null);
     }
   }
 
@@ -122,20 +190,17 @@ export function CommentTipDialog({
         <p className="break-all rounded-md bg-muted p-2 font-mono text-xs" aria-label="Recipient wallet">{author}</p>
         {confirmed ? (
           <>
-            <p role="status">{displayAmount} USDC sent.</p>
-            <a
-              className="text-sm underline"
-              href={`https://basescan.org/tx/${confirmed.hash}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              View transaction
-            </a>
-            <DialogFooter><Button type="button" onClick={onClose}>Done</Button></DialogFooter>
+            <p role="status">{tip ? `${displayAmount} USDC sent.` : "You already tipped this comment."}</p>
+            {tip?.tx_hash && (
+              <a className="text-sm underline" href={`https://basescan.org/tx/${tip.tx_hash}`} target="_blank" rel="noopener noreferrer">
+                View transaction
+              </a>
+            )}
+            <DialogFooter><Button type="button" onClick={onClose} disabled={busy}>Done</Button></DialogFooter>
           </>
         ) : (
           <form className="min-w-0 space-y-3" onSubmit={send}>
-            {!locked && (!client || !address || !samePayer || !onBase || !recipient) && (
+            {(!client || !samePayer || !onBase || !recipient) && (
               <p className="text-xs text-muted-foreground">
                 {!client || !address ? "Connect your wallet to tip."
                   : !samePayer ? "Your wallet changed. Reopen the tip to continue."
@@ -143,21 +208,20 @@ export function CommentTipDialog({
                   : "This wallet can’t send a tip to the selected recipient."}
               </p>
             )}
-            {statusMessage && <p className="text-sm text-muted-foreground" role="status">{statusMessage}</p>}
+            {message && <p className="text-sm text-muted-foreground" role="status">{message}</p>}
             <DialogFooter className="gap-2 sm:space-x-0">
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
                 {locked ? "Close" : "Cancel"}
               </Button>
-              {!locked || busy || submitted ? (
-                submitted && !busy
-                  ? <Button type="button" onClick={checkStatus}>Check status</Button>
-                  : <Button
-                      type="submit"
-                      disabled={locked || !recipient || !onBase || !samePayer}
-                    >
-                      {busy ? (submitted ? "Checking tip…" : "Sending tip…") : `Send ${displayAmount} USDC`}
-                    </Button>
-              ) : null}
+              {locked ? (
+                <Button type="button" disabled={busy || !samePayer || !onBase} onClick={checkStatus}>
+                  {activity === "send" && !tip?.operation_id ? "Waiting for wallet…" : busy ? "Checking tip…" : "Check status"}
+                </Button>
+              ) : (
+                <Button type="submit" disabled={busy || !recipient || !onBase || !samePayer}>
+                  {busy ? "Preparing tip…" : `Send ${displayAmount} USDC`}
+                </Button>
+              )}
             </DialogFooter>
           </form>
         )}

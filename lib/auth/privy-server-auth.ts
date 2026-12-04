@@ -23,6 +23,17 @@ function extractBearerToken(request: NextRequest): string | null {
   return token || null;
 }
 
+export async function getPrivyUserId(request: NextRequest): Promise<string | null> {
+  const accessToken = extractBearerToken(request);
+  if (!accessToken) return null;
+  try {
+    const claims = await getPrivyClient().utils().auth().verifyAccessToken(accessToken);
+    return claims.user_id;
+  } catch {
+    return null;
+  }
+}
+
 export async function requirePrivyAuth(
   request: NextRequest,
 ): Promise<PrivyAuthContext | Response> {

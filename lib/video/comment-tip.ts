@@ -5,6 +5,7 @@ import {
   parseEventLogs,
   zeroAddress,
   type Address,
+  type Hash,
   type TransactionReceipt,
 } from "viem";
 import { getUsdcTokenContract } from "@/lib/contracts/USDCToken";
@@ -21,6 +22,17 @@ export function getCommentTipRecipient(author: string, sender: string | null): A
 
 export const COMMENT_TIP_MAX_CENTS = 5;
 export type CommentTipCents = 1 | 2 | 3 | 4 | 5;
+
+export type CommentTipStatus = "pending" | "confirmed";
+export type CommentTipRecord = {
+  comment_id: number;
+  payer: Address;
+  recipient: Address;
+  cents: CommentTipCents;
+  reservation_id: string;
+  operation_id: string | null;
+  tx_hash: Hash | null;
+};
 
 export function getCommentTipCents(durationMs: number): CommentTipCents {
   return Math.min(COMMENT_TIP_MAX_CENTS, Math.max(1, Math.floor(durationMs / 1000))) as CommentTipCents;

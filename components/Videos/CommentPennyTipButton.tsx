@@ -10,8 +10,9 @@ type Press = { start: number } & (
 );
 
 export function CommentPennyTipButton({
-  isReply, onPick,
+  commentId, isReply, onPick,
 }: {
+  commentId: number;
   isReply: boolean;
   onPick: (cents: CommentTipCents, trigger: HTMLButtonElement) => void;
 }) {
@@ -58,7 +59,7 @@ export function CommentPennyTipButton({
 
   return (
     <Button
-      type="button" variant="ghost" size="sm"
+      type="button" variant="ghost" size="sm" data-comment-tip={commentId}
       className={`h-11 touch-pan-y select-none text-xs tabular-nums ${isReply ? "sm:h-6" : "sm:h-8"}`}
       aria-label={`${cents ?? 1}¢ Tip (${isReply ? "reply author" : "commenter"}; hold for more)`}
       title="Tap for 1¢ or hold for up to 5¢. Confirm before sending."

@@ -1,14 +1,15 @@
 "use client";
 
+import { usePrivy } from "@privy-io/react-auth";
 import React, { useState, useRef, useEffect } from "react";
 import { useVideoComments } from "@/lib/hooks/video/useVideoComments";
 import { useUser } from "@/lib/wallet/react";
 import useModularAccount from "@/lib/hooks/accountkit/useModularAccount";
 import { type Address } from "viem";
 import { Button } from "@/components/ui/button";
-import { CommentTipDialog, type SubmittedTip } from "./CommentTipDialog";
+import { CommentTipDialog } from "./CommentTipDialog";
 import { CommentPennyTipButton } from "./CommentPennyTipButton";
-import { getCommentTipRecipient, type CommentTipCents } from "@/lib/video/comment-tip";
+import { getCommentTipRecipient, type CommentTipCents, type CommentTipRecord, type CommentTipStatus } from "@/lib/video/comment-tip";
 import { CommentHeartBitButton } from "@/components/heartbit/CommentHeartBitButton";
 import { HeartBitProvider } from "@/components/heartbit/HeartBitProvider";
 import { Input } from "@/components/ui/input";
@@ -73,30 +74,71 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
   const [loadingReplies, setLoadingReplies] = useState<Set<number>>(new Set());
   const [replies, setReplies] = useState<Record<number, any[]>>({});
 
-  const [tipTarget, setTipTarget] = useState<{ author: Address; payer: Address; isReply: boolean; cents: CommentTipCents } | null>(null);
-  const [pendingTips, setPendingTips] = useState(() => new Map<string, SubmittedTip>());
-  const tipKey = tipTarget
-    ? `${tipTarget.payer.toLowerCase()}:${tipTarget.author.toLowerCase()}`
-    : null;
+  const [tipTarget, setTipTarget] = useState<{ commentId: number; author: Address; payer: Address; isReply: boolean; cents: CommentTipCents } | null>(null);
+  const [tipStatuses, setTipStatuses] = useState(() => new Map<string, CommentTipStatus>());
+  const [knownTips, setKnownTips] = useState(() => new Map<string, CommentTipRecord>());
+  const tipKey = tipTarget ? `${tipTarget.payer.toLowerCase()}:${tipTarget.commentId}` : null;
   const tipTrigger = useRef<HTMLButtonElement | null>(null);
 
+  const { getAccessToken } = usePrivy();
   const user = useUser();
   const { address: smartAccountAddress } = useModularAccount();
   const userAddress = smartAccountAddress || user?.address || null;
 
-  const renderTipAction = (author: string, isReply = false) => {
+  useEffect(() => {
+    if (!smartAccountAddress) return;
+    const payer = smartAccountAddress.toLowerCase();
+    const controller = new AbortController();
+    const query = new URLSearchParams({ payer, videoId: String(videoAssetId) });
+    void (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token || controller.signal.aborted) return;
+        const response = await fetch(`/api/video-comments/tips?${query}`, {
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) return;
+        const { tips }: { tips: Array<{ commentId: number; status: CommentTipStatus }> } = await response.json();
+        if (controller.signal.aborted || !Array.isArray(tips)) return;
+        setTipStatuses((previous) => {
+          const next = new Map(previous);
+          for (const { commentId, status } of tips) {
+            const key = `${payer}:${commentId}`;
+            if (!next.has(key)) next.set(key, status);
+          }
+          return next;
+        });
+      } catch {
+        // The server still checks eligibility before any payment can be sent.
+      }
+    })();
+    return () => controller.abort();
+  }, [getAccessToken, smartAccountAddress, videoAssetId]);
+
+  const renderTipAction = (commentId: number, author: string, isReply = false) => {
     if (!smartAccountAddress) return null;
     const recipient = getCommentTipRecipient(author, smartAccountAddress);
     if (!recipient) return null;
-    return (
-      <CommentPennyTipButton
-        isReply={isReply}
-        onPick={(cents, trigger) => {
-          tipTrigger.current = trigger;
-          setTipTarget({ author: recipient, payer: smartAccountAddress, isReply, cents });
-        }}
-      />
-    );
+    const status = tipStatuses.get(`${smartAccountAddress.toLowerCase()}:${commentId}`);
+    if (status === "confirmed") {
+      return <span tabIndex={-1} className="px-3 text-xs text-muted-foreground" data-comment-tip={commentId}>✓ Tipped</span>;
+    }
+
+    const open = (cents: CommentTipCents, trigger: HTMLButtonElement) => {
+      tipTrigger.current = trigger;
+      setTipTarget({ commentId, author: recipient, payer: smartAccountAddress, isReply, cents });
+    };
+    if (status === "pending") {
+      return (
+        <Button type="button" variant="ghost" size="sm" data-comment-tip={commentId} className="h-11 text-xs sm:h-8"
+          onClick={(event) => open(1, event.currentTarget)}>
+          Check tip status
+        </Button>
+      );
+    }
+
+    return <CommentPennyTipButton commentId={commentId} isReply={isReply} onPick={open} />;
   };
 
   const {
@@ -369,7 +411,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
                               count={comment.likes_count}
                               onToggle={async () => { await toggleLike(comment.id); }}
                             />
-                            {renderTipAction(comment.commenter_address)}
+                            {renderTipAction(comment.id, comment.commenter_address)}
                             <Button
                               variant="ghost"
                               size="sm"
@@ -504,7 +546,7 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
                                   }));
                                 }}
                               />
-                              {renderTipAction(reply.commenter_address, true)}
+                              {renderTipAction(reply.id, reply.commenter_address, true)}
                             </div>
                           </div>
                         </div>
@@ -534,21 +576,32 @@ function VideoCommentsContent({ videoAssetId, videoName, className }: VideoComme
       {tipTarget && tipKey && (
         <CommentTipDialog
           key={tipKey}
+          commentId={tipTarget.commentId}
           author={tipTarget.author}
           initialPayer={tipTarget.payer}
           isReply={tipTarget.isReply}
           cents={tipTarget.cents}
-          submitted={pendingTips.get(tipKey) ?? null}
-          onSubmittedChange={(tip) => {
-            setPendingTips((previous) => {
+          status={tipStatuses.get(tipKey)}
+          tip={knownTips.get(tipKey) ?? null}
+          onTipChange={(tip) => {
+            setKnownTips((previous) => {
               const next = new Map(previous);
               if (tip) next.set(tipKey, tip);
               else next.delete(tipKey);
               return next;
             });
+            setTipStatuses((previous) => {
+              const next = new Map(previous);
+              if (tip) next.set(tipKey, tip.tx_hash ? "confirmed" : "pending");
+              else next.delete(tipKey);
+              return next;
+            });
           }}
           onClose={() => setTipTarget(null)}
-          returnFocus={() => tipTrigger.current?.focus()}
+          returnFocus={() => {
+            if (tipTrigger.current?.isConnected) tipTrigger.current.focus();
+            else document.querySelector<HTMLElement>(`[data-comment-tip="${tipTarget.commentId}"]`)?.focus();
+          }}
         />
       )}
 

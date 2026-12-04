@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
-import React, { act } from "react";
+import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { encodeAbiParameters, encodeEventTopics } from "viem";
-import { getUsdcTokenContract } from "@/lib/contracts/USDCToken";
+import type { CommentTipRecord } from "@/lib/video/comment-tip";
 import { CommentTipDialog } from "./CommentTipDialog";
 import { VideoComments } from "./VideoComments";
 
@@ -13,14 +12,13 @@ const wallet = vi.hoisted(() => ({
   sendUserOperation: vi.fn(),
   waitForUserOperationTransaction: vi.fn(),
 }));
-const receipt = vi.hoisted(() => vi.fn());
 const smartAccount = vi.hoisted(() => ({
   address: undefined as `0x${string}` | undefined,
 }));
 const payer = "0x1111111111111111111111111111111111111111";
 const author = "0x2222222222222222222222222222222222222222";
 const eoa = "0x3333333333333333333333333333333333333333";
-const txHash = "0x" + "11".repeat(32);
+const txHash = `0x${"11".repeat(32)}` as const;
 
 vi.mock("@/lib/hooks/accountkit/useModularAccount", () => ({
   default: () => smartAccount,
@@ -43,11 +41,19 @@ vi.mock("@/lib/wallet/react", () => ({
   useUser: () => ({ address: eoa }),
   useSmartAccountClient: () => ({ client: wallet, address: wallet.account.address }),
 }));
-vi.mock("@/lib/viem", () => ({ publicClient: { getTransactionReceipt: receipt } }));
+const getAccessToken = vi.hoisted(() => async () => "test-session");
+vi.mock("@privy-io/react-auth", () => ({
+  usePrivy: () => ({ getAccessToken }),
+}));
+vi.mock("@/lib/auth/useWalletAuth", () => ({
+  useWalletAuth: () => ({ getAuthHeaders: async () => ({ "X-Wallet-Address": payer }) }),
+}));
 
 describe("Comment tips", () => {
   let root: Root;
   let container: HTMLElement;
+  let record: CommentTipRecord | null;
+  let staleList: boolean;
   const onClose = vi.fn();
   const returnFocus = vi.fn();
 
@@ -58,7 +64,37 @@ describe("Comment tips", () => {
     smartAccount.address = payer;
     wallet.sendUserOperation.mockResolvedValue({ hash: "batch-id" });
     wallet.waitForUserOperationTransaction.mockResolvedValue(txHash);
-    mockTransferReceipt(30_000n);
+    record = null;
+    staleList = false;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => {
+      const json = (body: unknown) => ({ ok: true, json: async () => body });
+      if (!options?.body) {
+        return json({ tips: record && !staleList
+          ? [{ commentId: record.comment_id, status: record.tx_hash ? "confirmed" : "pending" }]
+          : [] });
+      }
+
+      const body = JSON.parse(String(options.body));
+      switch (body.action) {
+        case "reserve":
+          if (record) return json({ tip: record, reserved: false });
+          record = {
+            comment_id: body.commentId, payer, recipient: author, cents: body.cents,
+            reservation_id: "reservation-id", operation_id: null, tx_hash: null,
+          };
+          return json({ tip: record, reserved: true });
+        case "submitted":
+          record = { ...record!, operation_id: body.operationId };
+          break;
+        case "confirm":
+          record = { ...record!, tx_hash: body.txHash };
+          break;
+        case "release":
+          record = null;
+          break;
+      }
+      return json({ tip: record });
+    }));
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -67,36 +103,29 @@ describe("Comment tips", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
     vi.resetAllMocks();
   });
 
-  function mockTransferReceipt(amount: bigint) {
-    const usdc = getUsdcTokenContract("base");
-    receipt.mockResolvedValue({
-      status: "success",
-      logs: [{
-        address: usdc.address,
-        topics: encodeEventTopics({
-          abi: usdc.abi, eventName: "Transfer", args: { from: payer, to: author },
-        }),
-        data: encodeAbiParameters([{ type: "uint256" }], [amount]),
-      }],
-    });
-  }
-
-  async function render(isReply = false) {
-    await act(async () => root.render(
+  function DialogHarness({ isReply }: { isReply: boolean }) {
+    const [tip, setTip] = useState<CommentTipRecord | null>(null);
+    return (
       <CommentTipDialog
+        commentId={1}
         author={author}
         initialPayer={payer}
         isReply={isReply}
         cents={3}
-        submitted={null}
-        onSubmittedChange={() => {}}
+        tip={tip}
+        onTipChange={setTip}
         onClose={onClose}
         returnFocus={returnFocus}
-      />,
-    ));
+      />
+    );
+  }
+
+  async function render(isReply = false) {
+    await act(async () => root.render(<DialogHarness isReply={isReply} />));
   }
 
   async function submitTwice() {
@@ -158,15 +187,16 @@ describe("Comment tips", () => {
 
   it("restores an uncertain tip after closing and reopening the dialog", async () => {
     wallet.waitForUserOperationTransaction.mockRejectedValueOnce(new Error("Timeout"));
-    mockTransferReceipt(10_000n);
     await act(async () => root.render(<VideoComments videoAssetId={1} />));
     await act(async () => button("1¢ Tip").click());
     await submitTwice();
-    expect(document.body.textContent).toContain("0.01 USDC tip was submitted but isn’t confirmed yet");
+    expect(document.body.textContent).toContain("The tip was submitted but isn’t confirmed yet");
 
     await act(async () => button("Close").click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    await act(async () => button("1¢ Tip").click());
+    await act(async () => root.render(null));
+    await act(async () => root.render(<VideoComments videoAssetId={1} />));
+    await act(async () => button("Check tip status").click());
     expect(document.body.textContent).not.toContain("Send 0.01 USDC");
     await submitTwice();
     await act(async () => button("Check status").click());
@@ -177,7 +207,21 @@ describe("Comment tips", () => {
     expect(document.body.textContent).toContain("0.01 USDC sent.");
 
     await act(async () => button("Done").click());
+    expect(document.body.textContent).toContain("✓ Tipped");
+    expect(document.body.textContent).not.toContain("1¢ Tip");
+
+    await act(async () => root.render(null));
+    await act(async () => root.render(<VideoComments videoAssetId={1} />));
+    expect(document.body.textContent).toContain("✓ Tipped");
+    expect(document.body.textContent).not.toContain("1¢ Tip");
+
+    // A stale tab can still open the dialog, but the reservation blocks a second send.
+    staleList = true;
+    await act(async () => root.render(null));
+    await act(async () => root.render(<VideoComments videoAssetId={1} />));
     await act(async () => button("1¢ Tip").click());
-    expect(button("Send 0.01 USDC").disabled).toBe(false);
+    await submitTwice();
+    expect(wallet.sendUserOperation).toHaveBeenCalledTimes(1);
+    expect(document.body.textContent).toContain("✓ Tipped");
   });
 });
