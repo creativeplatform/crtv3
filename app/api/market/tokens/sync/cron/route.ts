@@ -3,6 +3,7 @@ import { createServiceClient } from '@/lib/sdk/supabase/service';
 import { getMeTokenProtocolInfo } from '@/lib/utils/metokenUtils';
 import { createPublicClient, http, formatEther } from 'viem';
 import { baseMainnet } from '@/lib/utils/chains/base';
+import { calculateMeTokenVaultTvlUsd } from '@/lib/utils/hubAssetUtils';
 import { serverLogger } from '@/lib/utils/logger';
 
 export const dynamic = 'force-dynamic';
@@ -105,8 +106,9 @@ export async function GET(request: NextRequest) {
 
             const balancePooled = BigInt(protocolInfo.balancePooled || 0);
             const balanceLocked = BigInt(protocolInfo.balanceLocked || 0);
-            const totalBalance = balancePooled + balanceLocked;
-            const tvl = parseFloat(formatEther(totalBalance));
+            // Hub collateral decimals are not always 18: USDC (hub 2) has 6.
+            // `formatEther` here silently divided USDC TVL by 1e18.
+            const tvl = calculateMeTokenVaultTvlUsd(balancePooled, balanceLocked, protocolInfo.hubId);
             const supply = parseFloat(formatEther(totalSupply));
 
             // Only update if values changed significantly (avoid unnecessary writes)
