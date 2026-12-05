@@ -15,8 +15,9 @@ import { MeTokenTrading } from './MeTokenTrading';
 import { MeTokenInfo } from './MeTokenInfo';
 import { CreatorProfileManager } from './CreatorProfileManager';
 import { MeTokenHistory } from './MeTokenHistory';
+import { MeTokenStockVault } from './MeTokenStockVault';
 import { TokenPriceChart } from '@/components/Market/TokenPriceChart';
-import { Loader2, AlertCircle, Plus, TrendingUp, Info, RefreshCw, Search, Wallet, User, History, Copy, Check, Coins, DollarSign, BarChart3 } from 'lucide-react';
+import { Loader2, AlertCircle, Plus, TrendingUp, Info, RefreshCw, Search, Wallet, User, History, Copy, Check, Coins, DollarSign, BarChart3, Building2 } from 'lucide-react';
 import { formatEther } from 'viem';
 import { logger } from '@/lib/utils/logger';
 
@@ -356,13 +357,14 @@ export function MeTokensSection({ walletAddress }: MeTokensSectionProps) {
                 <SelectItem value="overview">Overview</SelectItem>
                 <SelectItem value="profile">Profile</SelectItem>
                 <SelectItem value="trading">Trading</SelectItem>
+                <SelectItem value="stocks">Stock Vault</SelectItem>
                 <SelectItem value="info">Details</SelectItem>
                 <SelectItem value="history">History</SelectItem>
               </SelectContent>
             </Select>
           </div>
           {/* Desktop: Tab grid */}
-          <TabsList className="hidden sm:grid h-auto w-full grid-cols-3 md:grid-cols-5 gap-1">
+          <TabsList className="hidden sm:grid h-auto w-full grid-cols-3 md:grid-cols-6 gap-1">
             <TabsTrigger value="overview" className="flex items-center justify-center gap-2">
               <Info className="h-4 w-4" />
               <span className="hidden sm:inline">Overview</span>
@@ -376,6 +378,11 @@ export function MeTokensSection({ walletAddress }: MeTokensSectionProps) {
               <TrendingUp className="h-4 w-4" />
               <span className="hidden sm:inline">Trading</span>
               <span className="sm:hidden">Trade</span>
+            </TabsTrigger>
+            <TabsTrigger value="stocks" className="flex items-center justify-center gap-2">
+              <Building2 className="h-4 w-4" />
+              <span className="hidden sm:inline">Stock Vault</span>
+              <span className="sm:hidden">Stocks</span>
             </TabsTrigger>
             <TabsTrigger value="info" className="flex items-center justify-center gap-2">
               <Info className="h-4 w-4" />
@@ -479,6 +486,10 @@ export function MeTokensSection({ walletAddress }: MeTokensSectionProps) {
 
           <TabsContent value="trading">
             <MeTokenTrading meToken={userMeToken} onRefresh={handleRefresh} />
+          </TabsContent>
+
+          <TabsContent value="stocks">
+            <MeTokenStockVault meToken={userMeToken} walletAddress={walletAddress} />
           </TabsContent>
 
           <TabsContent value="info">
