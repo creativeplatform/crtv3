@@ -94,8 +94,8 @@
     "@radix-ui/react-visually-hidden": "^1.1.2",
     "@react-three/drei": "^9.114.0",
     "@react-three/fiber": "^8.17.10",
-    "@reality.eth/contracts": "^3.2.30",
-    "@reality.eth/reality-eth-lib": "^3.4.34",
+    "@reality.eth/contracts": "^3.2.33",
+    "@reality.eth/reality-eth-lib": "^3.4.36",
     "@simplewebauthn/browser": "^13.1.0",
     "@snapshot-labs/snapshot.js": "^0.14.18",
     "@solana-program/system": "^0.8.0",
@@ -210,12 +210,12 @@
     },
     "overrides": {
       "viem": "2.48.8",
-      "@reality.eth/reality-eth-lib": "3.4.34"
+      "@reality.eth/reality-eth-lib": "3.4.36"
     }
   },
   "resolutions": {
     "@solana-program/compute-budget": "0.11.0",
-    "@reality.eth/reality-eth-lib": "3.4.34",
+    "@reality.eth/reality-eth-lib": "3.4.36",
     "html-encoding-sniffer": "4.0.0",
     "@lens-protocol/client": "0.0.0-canary-20250820102520",
     "@lens-protocol/env": "0.0.0-canary-20250820102520",

@@ -636,29 +636,29 @@ export function PredictionList() {
             <Link
               key={question.id}
               href={`/predict/${question.id}`}
-              className="block"
+              className="block w-full min-w-0"
             >
-              <Card className="p-4 sm:p-6 cursor-pointer hover:shadow-lg transition-shadow">
+              <Card className="p-4 sm:p-6 cursor-pointer hover:shadow-lg transition-shadow overflow-hidden">
                 <div className="flex flex-col md:flex-row items-start justify-between gap-4">
                   <div className="flex-1 min-w-0 w-full">
                     <div className="flex justify-between items-start gap-2 mb-2">
                       <div className="min-w-0 flex-1">
-                        <h3 className="text-lg font-semibold leading-tight">
+                        <h3 className="text-base sm:text-lg font-semibold leading-tight break-words [overflow-wrap:anywhere]">
                           {question.title || "Untitled Prediction"}
                         </h3>
                         <div className="flex flex-wrap gap-1.5 mt-1.5">
                           {question.parsedCategory && (
-                            <Badge variant="outline" className="text-xs">
+                            <Badge variant="outline" className="text-xs max-w-full">
                               {formatCategoryLabel(question.parsedCategory)}
                             </Badge>
                           )}
                           {question.leadingLabel &&
                             (isResolved ? (
-                              <Badge variant="default" className="text-xs">
+                              <Badge variant="default" className="text-xs max-w-full whitespace-normal break-words [overflow-wrap:anywhere]">
                                 Final Answer: {question.leadingLabel}
                               </Badge>
                             ) : (
-                              <Badge variant="secondary" className="text-xs">
+                              <Badge variant="secondary" className="text-xs max-w-full whitespace-normal break-words [overflow-wrap:anywhere]">
                                 {needsResultCheck ? "Indexed answer:" : "Leading:"} {question.leadingLabel}
                               </Badge>
                             ))}
@@ -682,7 +682,7 @@ export function PredictionList() {
                       </Badge>
                     </div>
                     {question.description && (
-                      <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 line-clamp-2">
+                      <p className="text-sm text-gray-600 dark:text-gray-400 mb-3 line-clamp-2 break-words [overflow-wrap:anywhere]">
                         {question.description}
                       </p>
                     )}

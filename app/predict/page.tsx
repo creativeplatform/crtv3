@@ -41,7 +41,7 @@ export const metadata: Metadata = {
 
 export default function PredictPage() {
   return (
-    <div className="min-h-screen px-2 sm:px-6 py-6">
+    <div className="min-h-screen px-2 sm:px-6 py-6 overflow-x-hidden">
       <div className="relative w-full h-44 mb-8 overflow-hidden rounded-lg">
         <Image
           src="/images/prediction_banner.svg"
@@ -83,7 +83,7 @@ export default function PredictPage() {
           Make predictions and bet on outcomes using Reality.eth.
         </p>
       </div>
-      <div className="p-4">
+      <div className="px-0 py-4 sm:p-4">
         <div className="flex flex-col gap-4 w-full max-w-full">
           <Suspense fallback={<PredictionListSkeleton />}>
             <PredictionList />

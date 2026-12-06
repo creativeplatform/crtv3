@@ -6060,19 +6060,19 @@
   resolved "https://registry.npmjs.org/@react-types/shared/-/shared-3.36.0.tgz"
   integrity sha512-DkP/H0C2YjjS7gZWKNqOmU8a16qHPjQNdzMwmTq9SzplM6Iw0kVMTZ0OIoe6FOgGqa+FwMsE2QbPjh/n3g/jXQ==
 
-"@reality.eth/contracts@^3.2.30":
-  version "3.2.30"
-  resolved "https://registry.npmjs.org/@reality.eth/contracts/-/contracts-3.2.30.tgz#6dbc64adfef7baf8a399819426625b6454c74a87"
-  integrity sha512-BIJ8jDW/J7U4Ut3HH9TtkauWEUqw3wOZcs8bgarfslZp3hPw3hjZD3RhExN884s/MN3vN7KnATborgygTV1wzA==
+"@reality.eth/contracts@^3.2.33":
+  version "3.2.33"
+  resolved "https://registry.npmjs.org/@reality.eth/contracts/-/contracts-3.2.33.tgz#6db8c81842b2f0e9cacb5f45ee5075d67e10189b"
+  integrity sha512-/vi+WJhQRuxe874tBF9/68VvmCdWr+SOoEQMAHY4UeE4zJfyv3+qpQjSCuL7p5AjHBGA0j4DDwPOkV8phiLv3w==
   dependencies:
     ethers "^5.8.0"
 
-"@reality.eth/reality-eth-lib@3.4.34", "@reality.eth/reality-eth-lib@^3.4.34":
-  version "3.4.34"
-  resolved "https://registry.npmjs.org/@reality.eth/reality-eth-lib/-/reality-eth-lib-3.4.34.tgz#cc4f92ebb8736104b2eff65bb10f9d97e255bbb8"
-  integrity sha512-cA+oSawzP/UJX+8ewna1nCxQjCxIoFqvtV//GpGx0GwryOSuE8fKI3/CfXJD893aE6v4GmzLvJ5QdBL+oB7DCg==
+"@reality.eth/reality-eth-lib@3.4.36", "@reality.eth/reality-eth-lib@^3.4.36":
+  version "3.4.36"
+  resolved "https://registry.npmjs.org/@reality.eth/reality-eth-lib/-/reality-eth-lib-3.4.36.tgz#57ca3287b1c7652b8738d60c2f9b56f3136bb21b"
+  integrity sha512-ZK/LhbNwJq2RbSjbT2n4k4YVGXuknZgdKTCEHshHbophwprYGx7YzPHx5DI/As6Jg3p18DG/b0gaRHl9m3wu1g==
   dependencies:
-    "@reality.eth/contracts" "^3.2.30"
+    "@reality.eth/contracts" "^3.2.33"
     ethers "^6.0.0"
     isomorphic-dompurify "^4.4.0"
     marked "^4.1.1"

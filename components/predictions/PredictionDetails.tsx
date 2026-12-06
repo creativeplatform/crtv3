@@ -296,9 +296,9 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
     : null;
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold mb-3">{parsed.title}</h1>
+    <div className="space-y-6 min-w-0 overflow-x-hidden">
+      <div className="min-w-0">
+        <h1 className="text-xl sm:text-2xl font-bold mb-3 break-words [overflow-wrap:anywhere]">{parsed.title}</h1>
         <div className="flex gap-2 items-center flex-wrap mb-4">
           <Badge variant="outline">{formatCategoryLabel(parsed.category)}</Badge>
           <Badge variant="secondary">{parsed.language}</Badge>
@@ -361,7 +361,7 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
       </div>
 
       {parsed.description && (
-        <div className="text-foreground/90">{parsed.description}</div>
+        <div className="text-foreground/90 break-words [overflow-wrap:anywhere]">{parsed.description}</div>
       )}
 
       {stakeStats && stakeStats.totalPrizePool > 0n && (
@@ -402,6 +402,7 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
                 <Badge
                   key={o}
                   variant={isFinal || isLeading ? "default" : "outline"}
+                  className="max-w-full whitespace-normal break-words [overflow-wrap:anywhere]"
                 >
                   {o}
                   {!isResolved &&
@@ -423,7 +424,7 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
             <div className="text-sm text-green-600 dark:text-green-300 mb-1">
               Final Answer
             </div>
-            <div className="font-semibold text-green-800 dark:text-green-200 text-xl">
+            <div className="font-semibold text-green-800 dark:text-green-200 text-xl break-words [overflow-wrap:anywhere]">
               {finalLabel}
             </div>
           </Card>
@@ -441,7 +442,7 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
             <div className="text-sm text-blue-600 dark:text-blue-300 mb-1">
               Current leading answer
             </div>
-            <div className="font-semibold text-blue-800 dark:text-blue-200 text-xl">
+            <div className="font-semibold text-blue-800 dark:text-blue-200 text-xl break-words [overflow-wrap:anywhere]">
               {leadingLabel}
             </div>
             {question.bond && Number(question.bond) > 0 && (
@@ -471,8 +472,8 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
                   key={`${entry.answerer}-${entry.created}-${idx}`}
                   className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2 last:border-0 last:pb-0"
                 >
-                  <div className="min-w-0">
-                    <span className="font-medium">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-medium break-words [overflow-wrap:anywhere]">
                       {entry.label ?? "Unknown answer"}
                     </span>
                     {entry.answerer && (
@@ -500,8 +501,8 @@ export function PredictionDetails({ questionId }: PredictionDetailsProps) {
                   key={`${entry.answerer}-${entry.created}-${idx}`}
                   className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2 last:border-0 last:pb-0"
                 >
-                  <div className="min-w-0">
-                    <span className="font-medium">
+                  <div className="min-w-0 flex-1">
+                    <span className="font-medium break-words [overflow-wrap:anywhere]">
                       {entry.label ?? "Unknown answer"}
                     </span>
                     {entry.answerer && (

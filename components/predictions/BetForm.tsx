@@ -273,12 +273,18 @@ export function BetForm({
                     className="flex flex-col gap-2"
                   >
                     {outcomes.map((outcome, idx) => (
-                      <div key={idx} className="flex items-center space-x-2">
+                      <div key={idx} className="flex items-start space-x-2 min-w-0">
                         <RadioGroupItem
                           value={idx.toString()}
                           id={`answer-${idx}`}
+                          className="mt-0.5 shrink-0"
                         />
-                        <Label htmlFor={`answer-${idx}`}>{outcome}</Label>
+                        <Label
+                          htmlFor={`answer-${idx}`}
+                          className="min-w-0 flex-1 leading-snug break-words [overflow-wrap:anywhere]"
+                        >
+                          {outcome}
+                        </Label>
                       </div>
                     ))}
                   </RadioGroup>
@@ -323,7 +329,7 @@ export function BetForm({
               )}
               {estimatedEarnings != null && selectedOutcomeLabel && (
                 <p
-                  className="text-xs text-emerald-600 dark:text-emerald-400"
+                  className="text-xs text-emerald-600 dark:text-emerald-400 break-words [overflow-wrap:anywhere]"
                   title="Approximate payout if this outcome wins. Actual winnings depend on final bonds and bounty distribution."
                 >
                   If &quot;{selectedOutcomeLabel}&quot; wins, you could earn
