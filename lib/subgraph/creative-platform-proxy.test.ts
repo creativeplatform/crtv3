@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import {
+  buildSubgraphRequestHeaders,
   getSubgraphProviderMode,
   isGraphQlResponseSuccessful,
   resolveSubgraphEndpoints,
@@ -53,5 +54,55 @@ describe('creative-platform-proxy', () => {
 
   it('accepts valid GraphQL data', () => {
     expect(isGraphQlResponseSuccessful({ data: { questions: [] } })).toBe(true);
+  });
+
+  describe('buildSubgraphRequestHeaders', () => {
+    it('attaches Bearer token from GRAPH_API_KEY for gateway.thegraph.com', () => {
+      process.env.GRAPH_API_KEY = 'graph-key-123';
+      delete process.env.THE_GRAPH_API_KEY;
+      const headers = buildSubgraphRequestHeaders(
+        'https://gateway.thegraph.com/api/subgraphs/id/Bx7aTuBjtv6TtHCFT2H1Y5FddPaZVftV7ptiSRSPc25T',
+      );
+      expect(headers).toEqual({
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer graph-key-123',
+      });
+    });
+
+    it('falls back to THE_GRAPH_API_KEY when GRAPH_API_KEY is unset', () => {
+      delete process.env.GRAPH_API_KEY;
+      process.env.THE_GRAPH_API_KEY = 'the-graph-key-456';
+      const headers = buildSubgraphRequestHeaders(
+        'https://gateway-arbitrum.network.thegraph.com/api/subgraphs/id/Bx7aTuBjtv6TtHCFT2H1Y5FddPaZVftV7ptiSRSPc25T',
+      );
+      expect(headers).toEqual({
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer the-graph-key-456',
+      });
+    });
+
+    it('omits Authorization for Studio or non-gateway URLs', () => {
+      process.env.GRAPH_API_KEY = 'graph-key-123';
+      expect(
+        buildSubgraphRequestHeaders(
+          'https://api.studio.thegraph.com/query/3405/creative-platform/version/latest',
+        ),
+      ).toEqual({ 'Content-Type': 'application/json' });
+      expect(
+        buildSubgraphRequestHeaders('https://example.com/?next=gateway.thegraph.com'),
+      ).toEqual({ 'Content-Type': 'application/json' });
+    });
+
+    it('attaches Goldsky Bearer token for goldsky.com endpoints', () => {
+      process.env.GOLDSKY_API_KEY = 'goldsky-key-789';
+      process.env.GRAPH_API_KEY = 'graph-key-123';
+      const headers = buildSubgraphRequestHeaders(
+        'https://api.goldsky.com/api/private/proj/subgraphs/reality-eth/1.0.0/gn',
+      );
+      expect(headers).toEqual({
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer goldsky-key-789',
+      });
+    });
   });
 });

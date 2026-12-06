@@ -70,10 +70,41 @@ export function resolveSubgraphEndpoints(target: SubgraphProxyTarget): string[] 
   return endpoints;
 }
 
+export function getTheGraphApiKey(): string | undefined {
+  return process.env.GRAPH_API_KEY?.trim() || process.env.THE_GRAPH_API_KEY?.trim() || undefined;
+}
+
+function getEndpointHostname(endpoint: string): string | null {
+  try {
+    return new URL(endpoint).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isGoldskyHost(hostname: string | null): boolean {
+  return !!hostname && (hostname === 'goldsky.com' || hostname.endsWith('.goldsky.com'));
+}
+
+function isTheGraphGatewayHost(hostname: string | null): boolean {
+  if (!hostname) return false;
+  return (
+    hostname === 'gateway.thegraph.com' ||
+    hostname.endsWith('.gateway.thegraph.com') ||
+    hostname.endsWith('.network.thegraph.com')
+  );
+}
+
 export function buildSubgraphRequestHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (endpoint.includes('goldsky.com') && process.env.GOLDSKY_API_KEY) {
+  const hostname = getEndpointHostname(endpoint);
+  if (isGoldskyHost(hostname) && process.env.GOLDSKY_API_KEY) {
     headers.Authorization = `Bearer ${process.env.GOLDSKY_API_KEY}`;
+  } else if (isTheGraphGatewayHost(hostname)) {
+    const graphApiKey = getTheGraphApiKey();
+    if (graphApiKey) {
+      headers.Authorization = `Bearer ${graphApiKey}`;
+    }
   }
   return headers;
 }

@@ -2,9 +2,24 @@
 type GraphResponse<T> = { data?: T; errors?: Array<{ message: string }> };
 
 async function query<T>(url: string, queryText: string): Promise<GraphResponse<T>> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const graphApiKey = process.env.GRAPH_API_KEY?.trim() || process.env.THE_GRAPH_API_KEY?.trim();
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (
+      graphApiKey &&
+      (host === "gateway.thegraph.com" ||
+        host.endsWith(".gateway.thegraph.com") ||
+        host.endsWith(".network.thegraph.com"))
+    ) {
+      headers.Authorization = `Bearer ${graphApiKey}`;
+    }
+  } catch {
+    // Ignore invalid URL; fetch will throw below.
+  }
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ query: queryText })
   });
   return res.json();
