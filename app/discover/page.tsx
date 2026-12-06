@@ -11,12 +11,11 @@ import {
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
-  BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Slash } from "lucide-react";
 
-const AllVideosContent: React.FC = () => {
+const AllVideosContent = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [category, setCategory] = useState("");
   const [sortBy, setSortBy] = useState<'created_at' | 'views_count' | 'likes_count' | 'updated_at'>('created_at');
@@ -33,7 +32,7 @@ const AllVideosContent: React.FC = () => {
         </p>
       </div>
       <div className="mx-auto mb-8 max-w-7xl px-4 sm:px-0">
-        <ChannelBannersCarousel />
+        <ChannelBannersCarousel variant="discover" />
       </div>
       <div className="my-5 p-4">
         <Breadcrumb>

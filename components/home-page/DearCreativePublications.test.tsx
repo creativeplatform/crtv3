@@ -14,7 +14,6 @@ vi.mock("@/app/actions/dear-creative", () => ({
 
 vi.mock("next/image", () => ({
   default: (props: React.ImgHTMLAttributes<HTMLImageElement>) => (
-    // eslint-disable-next-line @next/next/no-img-element
     <img alt={props.alt ?? ""} {...props} />
   ),
 }));
@@ -74,7 +73,7 @@ describe("DearCreativePublications", () => {
     expect(container.textContent?.trim()).toBe("");
   });
 
-  it("uses /posts/ links and shows the subscriber content badge for gated posts", async () => {
+  it("previews gated posts with a subscriber badge and an external link to the full article", async () => {
     vi.mocked(getDearCreativeRecentPosts).mockResolvedValue([
       {
         slug: "gated-drop",
@@ -97,5 +96,17 @@ describe("DearCreativePublications", () => {
     const link = container.querySelector('a[href="https://news.creativeplatform.xyz/posts/gated-drop"]');
     expect(link).toBeTruthy();
     expect(container.textContent).toContain("Subscriber content");
+
+    await act(async () => {
+      link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+
+    const preview = document.querySelector('[role="dialog"]');
+    expect(preview?.textContent).toContain("Gated Drop");
+    expect(preview?.textContent).toContain("Members only");
+    expect(preview?.querySelector("iframe")).toBeNull();
+    const fullPostLink = preview?.querySelector("a");
+    expect(fullPostLink?.href).toBe("https://news.creativeplatform.xyz/posts/gated-drop");
+    expect(fullPostLink?.target).toBe("_blank");
   });
 });

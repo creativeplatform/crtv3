@@ -4,6 +4,7 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
@@ -16,6 +17,7 @@ interface NewsletterModalProps {
     onClose: () => void;
     postUrl: string;
     title: string;
+    excerpt?: string;
 }
 
 export function NewsletterModal({
@@ -23,33 +25,26 @@ export function NewsletterModal({
     onClose,
     postUrl,
     title,
+    excerpt,
 }: NewsletterModalProps) {
     return (
         <Dialog open={isOpen} onOpenChange={onClose}>
-            <DialogContent className="max-w-4xl h-[90vh] flex flex-col p-0 gap-0 overflow-hidden sm:max-w-5xl">
-                <DialogHeader className="px-6 py-4 flex flex-row items-center justify-between border-b bg-background z-10">
-                    <DialogTitle className="truncate pr-4 flex-1">{title}</DialogTitle>
-                    <DialogDescription className="sr-only">
-                        Read the full publication in this modal or open it on Dear Creative in a new tab.
+            <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+                <DialogHeader className="text-left">
+                    <DialogTitle className="break-words pr-8 leading-snug">{title}</DialogTitle>
+                    <DialogDescription className={excerpt ? "whitespace-pre-line break-words leading-relaxed" : "sr-only"}>
+                        {excerpt || "Open the full article on Dear Creative in a new tab."}
                     </DialogDescription>
-                    <div className="flex items-center gap-2">
-                        <Button variant="ghost" size="sm" asChild className="hidden sm:flex" onClick={(e) => e.stopPropagation()}>
-                            <Link href={postUrl} target="_blank" rel="noopener noreferrer">
-                                <ExternalLink className="h-4 w-4 mr-2" />
-                                Open on Dear Creative
-                            </Link>
-                        </Button>
-                    </div>
                 </DialogHeader>
-                <div className="flex-1 w-full bg-white relative">
-                    <iframe
-                        src={postUrl}
-                        className="w-full h-full border-0 absolute inset-0"
-                        title={title}
-                        sandbox="allow-same-origin allow-scripts allow-popups allow-forms"
-                        loading="lazy"
-                    />
-                </div>
+                <DialogFooter>
+                    <Button asChild>
+                        <Link href={postUrl} target="_blank" rel="noopener noreferrer">
+                            Read on Dear Creative
+                            <ExternalLink aria-hidden="true" className="size-4" />
+                            <span className="sr-only"> (opens in a new tab)</span>
+                        </Link>
+                    </Button>
+                </DialogFooter>
             </DialogContent>
         </Dialog>
     );

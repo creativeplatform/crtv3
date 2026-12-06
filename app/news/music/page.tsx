@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import {
@@ -46,7 +46,8 @@ export default function MusicNewsPage() {
         fetchMusicPosts();
     }, []);
 
-    const handlePostClick = (e: React.MouseEvent, post: DearCreativePost) => {
+    const handlePostClick = (e: MouseEvent, post: DearCreativePost) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
         setSelectedPost(post);
     };
@@ -135,7 +136,7 @@ export default function MusicNewsPage() {
                                         </p>
                                     )}
                                     <div className="mt-auto pt-4 flex items-center text-sm font-medium text-primary/80 group-hover:text-primary group-hover:translate-x-1 transition-all border-t border-border/50">
-                                        Read Full Article
+                                        Preview Article
                                         <svg className="ml-1 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                                         </svg>
@@ -166,6 +167,7 @@ export default function MusicNewsPage() {
                     onClose={() => setSelectedPost(null)}
                     postUrl={selectedPost.canonicalUrl ?? buildDearCreativePostUrl(origin, selectedPost.slug)}
                     title={selectedPost.title}
+                    excerpt={selectedPost.excerpt}
                 />
             )}
         </div>

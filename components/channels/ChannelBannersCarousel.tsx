@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FocusEvent } from "react";
 import {
   Carousel,
   CarouselContent,
@@ -19,16 +19,20 @@ const AUTOPLAY_MS = 6000;
 
 type ChannelBannersCarouselProps = {
   className?: string;
+  variant?: "home" | "discover";
 };
 
-export function ChannelBannersCarousel({ className }: ChannelBannersCarouselProps) {
+export function ChannelBannersCarousel({
+  className,
+  variant = "home",
+}: ChannelBannersCarouselProps) {
   const [api, setApi] = useState<CarouselApi>();
   const [paused, setPaused] = useState(false);
 
   const onMouseEnter = useCallback(() => setPaused(true), []);
   const onMouseLeave = useCallback(() => setPaused(false), []);
   const onFocusCapture = useCallback(() => setPaused(true), []);
-  const onBlurCapture = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+  const onBlurCapture = useCallback((e: FocusEvent<HTMLDivElement>) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
       setPaused(false);
     }
@@ -53,9 +57,11 @@ export function ChannelBannersCarousel({ className }: ChannelBannersCarouselProp
       onBlurCapture={onBlurCapture}
     >
       <CarouselContent className="-ml-0">
-        <CarouselItem className="pl-0">
-          <BeatMeBanner className="h-full" />
-        </CarouselItem>
+        {variant === "home" && (
+          <CarouselItem className="pl-0">
+            <BeatMeBanner className="h-full" />
+          </CarouselItem>
+        )}
         <CarouselItem className="pl-0">
           <SongCupBanner className="h-full" />
         </CarouselItem>
@@ -66,13 +72,15 @@ export function ChannelBannersCarousel({ className }: ChannelBannersCarouselProp
             buttonLabel="ENTER"
           />
         </CarouselItem>
-        <CarouselItem className="pl-0">
-          <SpindriftBanner
-            className="h-full"
-            href="/spindrift/mixer-culture"
-            buttonLabel="ENTER"
-          />
-        </CarouselItem>
+        {variant === "home" && (
+          <CarouselItem className="pl-0">
+            <SpindriftBanner
+              className="h-full"
+              href="/spindrift/mixer-culture"
+              buttonLabel="ENTER"
+            />
+          </CarouselItem>
+        )}
       </CarouselContent>
       <CarouselPrevious className="left-2 sm:left-4" />
       <CarouselNext className="right-2 sm:right-4" />

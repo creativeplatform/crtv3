@@ -28,10 +28,12 @@ export function TokenChartDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-[700px] max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            {token.symbol}
-            <MembershipVerifiedBadge address={token.owner_address} size="md" />
-            Price Chart
+          <DialogTitle className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pr-8 leading-snug sm:justify-start">
+            <span className="inline-flex max-w-full items-center gap-1.5">
+              <span className="min-w-0 break-words">{token.symbol}</span>
+              <MembershipVerifiedBadge address={token.owner_address} size="md" />
+            </span>{" "}
+            <span>Price Chart</span>
           </DialogTitle>
           <DialogDescription>
             Historical price data for {token.name}
