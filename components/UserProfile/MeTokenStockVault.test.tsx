@@ -543,4 +543,123 @@ describe('MeTokenStockVault recovery UI', () => {
     expect(container.textContent).toContain('10.2500 shares');
     expect(container.textContent).toContain('Ready to harvest: 0.250000 shares');
   });
+
+  it('shows resolved recovery destination, formats scaledBalance as shares, and requires a valid non-zero override address', async () => {
+    mocks.lookupCustomStock.mockResolvedValue({
+      stock: CUSTOM_STOCK,
+      stockDecimals: 8,
+      inActiveBasket: false,
+      isApproved: false,
+      rawBalance: BigInt(100_000_000), // 1.0 raw
+      scaledBalance: BigInt(200_000_000), // 2.0 scaled after 2x split
+      currentMultiplier: BigInt('2000000000000000000'),
+      principalScaledBalance: BigInt(100_000_000),
+      costBasisAsset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      costBasisSymbol: 'USDC',
+      costBasisDecimals: 6,
+      costBasis: BigInt(280_000_000),
+      multiplierDeltaRaw: BigInt(0),
+    });
+    mocks.lookupCustomPendingFee.mockResolvedValue({
+      asset: CUSTOM_STOCK,
+      symbol: 'USDC',
+      decimals: 6,
+      amount: BigInt(5_000_000),
+      isCurrentHub: false,
+    });
+
+    await act(async () => {
+      root.render(<MeTokenStockVault meToken={METOKEN_A} />);
+    });
+
+    const recoveryTrigger = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) =>
+      b.textContent?.includes('Recover Unlisted Tokens')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      recoveryTrigger.click();
+    });
+
+    const assetInput = container.querySelector(
+      'input[placeholder*="Paste token address"]'
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(assetInput, CUSTOM_STOCK);
+    });
+
+    const checkButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Check Balance')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      checkButton.click();
+    });
+
+    // Shows scaled shares (2.0000) and default configured beneficiary destination
+    expect(container.textContent).toContain('2.0000 shares');
+    expect(container.textContent).toContain(
+      'Destination: 0x000000000000000000000000000000000000bE1e'
+    );
+
+    // Turning on custom recipient override with empty or zero address disables both withdrawal buttons
+    const customRecipientSwitch = container.querySelector(
+      '#use-custom-recovery-recipient'
+    ) as HTMLButtonElement;
+    await act(async () => {
+      customRecipientSwitch.click();
+    });
+
+    const withdrawStockBtn = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) => b.textContent?.trim() === 'Withdraw Stock') as HTMLButtonElement;
+    const withdrawFeeBtn = Array.from(
+      container.querySelectorAll('button')
+    ).find(
+      (b) => b.textContent?.trim() === 'Withdraw Pending Fees'
+    ) as HTMLButtonElement;
+    expect(withdrawStockBtn.disabled).toBe(true);
+    expect(withdrawFeeBtn.disabled).toBe(true);
+
+    const recipientInput = container.querySelector(
+      '#recovery-recipient'
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(
+        recipientInput,
+        '0x0000000000000000000000000000000000000000'
+      );
+    });
+    expect(withdrawStockBtn.disabled).toBe(true);
+    expect(withdrawFeeBtn.disabled).toBe(true);
+  });
+
+  it('keeps decimal precision on non-integer basket totals and explains why Save is disabled', async () => {
+    mocks.vaultOverride = {
+      isPhase2Installed: true,
+      config: {
+        enabled: true,
+        allowKeeperExecution: true,
+        mode: StockStrategyMode.RETIREMENT_VAULT,
+        feeToStockBps: 2000,
+        maxSlippageBps: 200,
+        targetStockBps: 0,
+        beneficiary: ELIGIBLE_RECIPIENT,
+        basketStocks: [CUSTOM_STOCK],
+        basketWeightsBps: [9999], // 99.99%
+      },
+    };
+
+    await act(async () => {
+      root.render(<MeTokenStockVault meToken={METOKEN_A} />);
+    });
+
+    expect(container.textContent).toContain('Total: 99.99%');
+    expect(container.textContent).toContain(
+      'Add 0.01% more so your basket totals 100%.'
+    );
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Save Stock Strategy')
+    ) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(true);
+  });
 });

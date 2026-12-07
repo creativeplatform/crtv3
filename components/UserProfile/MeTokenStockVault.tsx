@@ -302,13 +302,32 @@ export function MeTokenStockVault({
   const trimmedRecoveryRecipient = useCustomRecoveryRecipient
     ? recoveryRecipientInput.trim()
     : '';
-  const isRecoveryRecipientValid =
-    !trimmedRecoveryRecipient || isAddress(trimmedRecoveryRecipient);
+  const isCustomRecoveryRecipientValid =
+    isAddress(trimmedRecoveryRecipient) &&
+    trimmedRecoveryRecipient.toLowerCase() !== zeroAddress;
+  const isRecoveryRecipientValid = useCustomRecoveryRecipient
+    ? isCustomRecoveryRecipientValid
+    : true;
   const resolvedRecoveryRecipient = (
-    trimmedRecoveryRecipient && isAddress(trimmedRecoveryRecipient)
+    useCustomRecoveryRecipient && isCustomRecoveryRecipientValid
       ? trimmedRecoveryRecipient
       : zeroAddress
   ) as Address;
+
+  const defaultRecoveryDestination: Address | null =
+    config?.beneficiary && config.beneficiary !== zeroAddress
+      ? config.beneficiary
+      : walletAddress &&
+          isAddress(walletAddress) &&
+          walletAddress.toLowerCase() !== zeroAddress
+        ? (walletAddress as Address)
+        : null;
+
+  const effectiveRecoveryDestination: Address | null = useCustomRecoveryRecipient
+    ? isCustomRecoveryRecipientValid
+      ? (trimmedRecoveryRecipient as Address)
+      : null
+    : defaultRecoveryDestination;
 
   const recoveryResultsFresh = Boolean(
     customQueriedContext &&
@@ -366,6 +385,15 @@ export function MeTokenStockVault({
   );
 
   const totalWeightPct = totalWeightBps / 100;
+  const formattedTotalWeight =
+    totalWeightBps % 100 === 0
+      ? `${totalWeightPct.toFixed(0)}%`
+      : `${totalWeightPct.toFixed(2)}%`;
+  const weightDeltaBps = 10_000 - totalWeightBps;
+  const formattedWeightDelta =
+    Math.abs(weightDeltaBps) % 100 === 0
+      ? `${(Math.abs(weightDeltaBps) / 100).toFixed(0)}%`
+      : `${(Math.abs(weightDeltaBps) / 100).toFixed(2)}%`;
 
   const maxAllowedFeePct = isFacetInstalled ? maxFeeToStockBps / 100 : 50;
 
@@ -557,13 +585,13 @@ export function MeTokenStockVault({
                   {pendingFeeBalances.length === 0 ? (
                     <p className="font-semibold text-sm">—</p>
                   ) : (
-                    <div className="space-y-1">
+                    <div className="space-y-2">
                       {pendingFeeBalances.map((fee) => (
                         <div
                           key={fee.asset}
-                          className="flex items-center justify-between gap-1.5"
+                          className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:justify-between"
                         >
-                          <p className="font-semibold text-sm truncate">
+                          <p className="font-semibold text-sm break-words">
                             {Number(
                               formatUnits(fee.amount, fee.decimals)
                             ).toFixed(2)}{' '}
@@ -573,7 +601,7 @@ export function MeTokenStockVault({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-6 px-2 text-xs"
+                              className="h-7 px-2.5 text-xs shrink-0"
                               disabled={isSubmitting}
                               onClick={() =>
                                 withdrawPendingFees(fee.asset, fee.amount)
@@ -871,9 +899,20 @@ export function MeTokenStockVault({
                   }
                   className="text-xs"
                 >
-                  Total: {totalWeightPct.toFixed(0)}%
+                  Total: {formattedTotalWeight}
                 </Badge>
               </div>
+
+              {basketDraft.length > 0 &&
+                (totalWeightBps !== 10_000 || !hasAllPositiveWeights) && (
+                  <p className="text-xs text-destructive">
+                    {!hasAllPositiveWeights
+                      ? 'Every stock in your basket must have a weight above 0%.'
+                      : weightDeltaBps > 0
+                        ? `Add ${formattedWeightDelta} more so your basket totals 100%.`
+                        : `Reduce by ${formattedWeightDelta} so your basket totals 100%.`}
+                  </p>
+                )}
 
               {basketDraft.length === 0 ? (
                 <p className="text-xs sm:text-sm text-muted-foreground rounded-lg border border-dashed p-4 text-center">
@@ -1135,7 +1174,7 @@ export function MeTokenStockVault({
                                 </Badge>
                               )}
                             </div>
-                            <p className="text-xs text-muted-foreground truncate">
+                            <p className="text-xs text-muted-foreground line-clamp-2 break-words leading-snug">
                               {stock.name}
                             </p>
                           </div>
@@ -1281,7 +1320,7 @@ export function MeTokenStockVault({
                         />
                         {!isRecoveryRecipientValid && (
                           <p className="text-xs text-destructive">
-                            Enter a valid 0x wallet address.
+                            Enter a valid non-zero 0x wallet address.
                           </p>
                         )}
                       </div>
@@ -1298,14 +1337,14 @@ export function MeTokenStockVault({
                     customStockResult &&
                     customStockResult.rawBalance > BigInt(0) && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                        <div>
+                        <div className="space-y-0.5 min-w-0">
                           <p className="font-medium">
                             Stock: {customStockResult.stock.slice(0, 10)}...
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {Number(
                               formatUnits(
-                                customStockResult.rawBalance,
+                                customStockResult.scaledBalance,
                                 customStockResult.stockDecimals ?? 8
                               )
                             ).toFixed(4)}{' '}
@@ -1318,10 +1357,20 @@ export function MeTokenStockVault({
                             ).toFixed(2)}{' '}
                             {customStockResult.costBasisSymbol}
                           </p>
+                          <p className="text-xs text-muted-foreground break-all">
+                            Destination:{' '}
+                            <span className="font-mono">
+                              {effectiveRecoveryDestination ??
+                                (useCustomRecoveryRecipient
+                                  ? 'Enter a valid wallet above'
+                                  : 'Configured payout wallet')}
+                            </span>
+                          </p>
                         </div>
                         <Button
                           size="sm"
                           variant="outline"
+                          className="shrink-0"
                           disabled={isSubmitting || !isRecoveryRecipientValid}
                           onClick={() =>
                             handleRecoverStock(
@@ -1339,7 +1388,7 @@ export function MeTokenStockVault({
                     customFeeResult &&
                     customFeeResult.amount > BigInt(0) && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border p-3 text-sm">
-                        <div>
+                        <div className="space-y-0.5 min-w-0">
                           <p className="font-medium">
                             Pending Fees:{' '}
                             {Number(
@@ -1353,10 +1402,20 @@ export function MeTokenStockVault({
                           <p className="text-xs text-muted-foreground truncate">
                             {customFeeResult.asset}
                           </p>
+                          <p className="text-xs text-muted-foreground break-all">
+                            Destination:{' '}
+                            <span className="font-mono">
+                              {effectiveRecoveryDestination ??
+                                (useCustomRecoveryRecipient
+                                  ? 'Enter a valid wallet above'
+                                  : 'Configured payout wallet')}
+                            </span>
+                          </p>
                         </div>
                         <Button
                           size="sm"
                           variant="outline"
+                          className="shrink-0"
                           disabled={isSubmitting || !isRecoveryRecipientValid}
                           onClick={() =>
                             handleRecoverPendingFees(
