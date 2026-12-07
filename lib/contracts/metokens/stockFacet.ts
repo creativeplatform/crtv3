@@ -10,7 +10,7 @@ export enum StockStrategyMode {
 export const STOCK_STRATEGY_LABELS: Record<StockStrategyMode, string> = {
   [StockStrategyMode.NONE]: 'Disabled',
   [StockStrategyMode.RETIREMENT_VAULT]: 'Creator Retirement Fund',
-  [StockStrategyMode.DIVIDEND_BUYBACK]: 'Dividend Buyback (Phase 2)',
+  [StockStrategyMode.DIVIDEND_BUYBACK]: 'Dividend Buyback',
   [StockStrategyMode.HYBRID_INDEX]: 'Creator-Curated Index (Phase 3)',
 };
 
@@ -22,6 +22,9 @@ export const BASE_GOOGLC_ADDRESS =
 
 /** Selector for StockFacet.configureStockStrategy — used with DiamondLoupe to detect if StockFacet is live. */
 export const CONFIGURE_STOCK_STRATEGY_SELECTOR = '0x005d14ed' as const;
+
+/** Selector for StockDividendFacet.harvestDividends — used with DiamondLoupe to detect if Phase 2 is live. */
+export const HARVEST_DIVIDENDS_SELECTOR = '0x153f48f8' as const;
 
 export const DIAMOND_LOUPE_FACET_ADDRESS_ABI = [
   {
@@ -249,6 +252,73 @@ export const STOCK_FACET_ABI = [
       { internalType: 'address', name: 'recipient', type: 'address' },
     ],
     name: 'withdrawPendingStockFees',
+    outputs: [],
+    stateMutability: 'nonpayable',
+    type: 'function',
+  },
+] as const;
+
+export const STOCK_DIVIDEND_FACET_ABI = [
+  {
+    inputs: [{ internalType: 'address', name: 'stock', type: 'address' }],
+    name: 'getStockCorporateAction',
+    outputs: [
+      {
+        components: [
+          { internalType: 'uint256', name: 'splitFactorWad', type: 'uint256' },
+          { internalType: 'uint256', name: 'maxVerifiedMultiplier', type: 'uint256' },
+          { internalType: 'uint64', name: 'verifiedAt', type: 'uint64' },
+        ],
+        internalType: 'struct IStockDividendFacet.StockCorporateAction',
+        name: '',
+        type: 'tuple',
+      },
+    ],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [
+      { internalType: 'address', name: 'meToken', type: 'address' },
+      { internalType: 'address', name: 'stock', type: 'address' },
+    ],
+    name: 'getDividendPosition',
+    outputs: [
+      {
+        components: [
+          { internalType: 'bool', name: 'corporateActionVerified', type: 'bool' },
+          { internalType: 'bool', name: 'baselineInitialized', type: 'bool' },
+          { internalType: 'uint256', name: 'splitFactorWad', type: 'uint256' },
+          { internalType: 'uint256', name: 'maxVerifiedMultiplier', type: 'uint256' },
+          { internalType: 'uint256', name: 'currentDividendMultiplier', type: 'uint256' },
+          { internalType: 'uint256', name: 'principalDividendScaledBalance', type: 'uint256' },
+          { internalType: 'uint256', name: 'harvestableDividendRaw', type: 'uint256' },
+          { internalType: 'uint256', name: 'cumulativeDonated', type: 'uint256' },
+        ],
+        internalType: 'struct IStockDividendFacet.DividendPositionView',
+        name: 'divPos',
+        type: 'tuple',
+      },
+    ],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [
+      { internalType: 'address', name: 'meToken', type: 'address' },
+      { internalType: 'address', name: 'asset', type: 'address' },
+    ],
+    name: 'getCumulativeDividendDonations',
+    outputs: [{ internalType: 'uint256', name: '', type: 'uint256' }],
+    stateMutability: 'view',
+    type: 'function',
+  },
+  {
+    inputs: [
+      { internalType: 'address', name: 'meToken', type: 'address' },
+      { internalType: 'address', name: 'stock', type: 'address' },
+    ],
+    name: 'syncDividendPrincipalBaseline',
     outputs: [],
     stateMutability: 'nonpayable',
     type: 'function',

@@ -65,6 +65,7 @@ export function MeTokenStockVault({
 
   const {
     isFacetInstalled,
+    isPhase2Installed,
     isPaused,
     maxFeeToStockBps,
     hubAsset,
@@ -73,6 +74,8 @@ export function MeTokenStockVault({
     pendingFeeBalances,
     approvedStockSet,
     positions,
+    dividendPositionsByStock,
+    cumulativeDividendDonated,
     loading: vaultLoading,
     isSubmitting,
     refetch,
@@ -80,10 +83,14 @@ export function MeTokenStockVault({
     disableStrategy,
     withdrawStock,
     withdrawPendingFees,
+    syncDividendBaseline,
     lookupCustomStock,
     lookupCustomPendingFee,
   } = useMeTokenStockVault(meTokenAddress, catalogAddresses);
 
+  const [selectedMode, setSelectedMode] = useState<StockStrategyMode>(
+    StockStrategyMode.RETIREMENT_VAULT
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [basketDraft, setBasketDraft] = useState<BasketDraftItem[]>([]);
   const [feeToStockPct, setFeeToStockPct] = useState<number>(0);
@@ -114,6 +121,7 @@ export function MeTokenStockVault({
   // Invalidate any in-flight lookups and clear recovery results whenever the active MeToken changes
   useEffect(() => {
     lookupSeqRef.current += 1;
+    setSelectedMode(StockStrategyMode.RETIREMENT_VAULT);
     setIsLookingUpCustom(false);
     setCustomStockResult(null);
     setCustomFeeResult(null);
@@ -124,6 +132,14 @@ export function MeTokenStockVault({
   // Sync draft state from on-chain config when available (preserving explicit 0% fee shares)
   useEffect(() => {
     if (!config) return;
+    if (
+      config.mode === StockStrategyMode.DIVIDEND_BUYBACK ||
+      config.mode === StockStrategyMode.RETIREMENT_VAULT
+    ) {
+      setSelectedMode(config.mode);
+    } else {
+      setSelectedMode(StockStrategyMode.RETIREMENT_VAULT);
+    }
     setFeeToStockPct(
       config.enabled
         ? config.feeToStockBps / 100
@@ -333,6 +349,11 @@ export function MeTokenStockVault({
   const effectiveAllowKeeper =
     allowKeeper && (!isFacetInstalled || isHubAssetApprovedForKeeper);
 
+  const effectiveMode =
+    selectedMode === StockStrategyMode.DIVIDEND_BUYBACK && isPhase2Installed
+      ? StockStrategyMode.DIVIDEND_BUYBACK
+      : StockStrategyMode.RETIREMENT_VAULT;
+
   const handleSaveStrategy = async () => {
     if (!canSubmitStrategy) return;
     const beneficiary = (
@@ -342,7 +363,7 @@ export function MeTokenStockVault({
     ) as Address;
 
     await configureStrategy({
-      mode: StockStrategyMode.RETIREMENT_VAULT,
+      mode: effectiveMode,
       feeToStockBps: Math.round(feeToStockPct * 100),
       maxSlippageBps: Math.round(maxSlippagePct * 100),
       allowKeeperExecution: effectiveAllowKeeper,
@@ -415,7 +436,11 @@ export function MeTokenStockVault({
 
           {/* Live Vault Summary */}
           {isFacetInstalled && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div
+              className={`grid grid-cols-1 gap-4 ${
+                isPhase2Installed ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'
+              }`}
+            >
               <div className="rounded-lg border bg-muted/30 p-4 space-y-1">
                 <p className="text-xs text-muted-foreground">Strategy Mode</p>
                 <p className="font-semibold text-sm">
@@ -473,6 +498,22 @@ export function MeTokenStockVault({
                   Up to {(maxFeeToStockBps / 100).toFixed(1)}% of trading fees
                 </p>
               </div>
+              {isPhase2Installed && (
+                <div className="rounded-lg border bg-muted/30 p-4 space-y-1">
+                  <p className="text-xs text-muted-foreground">
+                    Dividends Donated to Backing
+                  </p>
+                  <p className="font-semibold text-sm">
+                    {Number(
+                      formatUnits(
+                        cumulativeDividendDonated,
+                        hubAsset?.decimals ?? 6
+                      )
+                    ).toFixed(2)}{' '}
+                    {hubAsset?.symbol ?? 'USDC'}
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </CardContent>
@@ -497,12 +538,30 @@ export function MeTokenStockVault({
                 (t) =>
                   t.contractAddress.toLowerCase() === pos.stock.toLowerCase()
               );
-              const scaledShares = Number(formatUnits(pos.scaledBalance, 8));
-              const rawTokens = Number(formatUnits(pos.rawBalance, 8));
+              const stockDecimals = pos.stockDecimals ?? 8;
+              const scaledShares = Number(
+                formatUnits(pos.scaledBalance, stockDecimals)
+              );
+              const rawTokens = Number(
+                formatUnits(pos.rawBalance, stockDecimals)
+              );
               const mult = Number(formatUnits(pos.currentMultiplier, 18));
               const costBasisFormatted = Number(
                 formatUnits(pos.costBasis, pos.costBasisDecimals)
               ).toFixed(2);
+              const divPos =
+                dividendPositionsByStock[pos.stock.toLowerCase()];
+              const harvestableFormatted = divPos
+                ? Number(
+                    formatUnits(divPos.harvestableDividendRaw, stockDecimals)
+                  ).toFixed(6)
+                : null;
+              const needsBaselineSync = Boolean(
+                isPhase2Installed &&
+                  pos.rawBalance > BigInt(0) &&
+                  divPos?.corporateActionVerified &&
+                  !divPos.baselineInitialized
+              );
 
               return (
                 <div
@@ -517,6 +576,26 @@ export function MeTokenStockVault({
                       <Badge variant="outline" className="text-xs">
                         {mult.toFixed(4)}x multiplier
                       </Badge>
+                      {isPhase2Installed && divPos && (
+                        <Badge
+                          variant={
+                            divPos.corporateActionVerified
+                              ? 'default'
+                              : 'secondary'
+                          }
+                          className="text-xs"
+                        >
+                          {divPos.corporateActionVerified
+                            ? 'Corporate Action Verified'
+                            : 'Awaiting Corporate-Action Verification'}
+                        </Badge>
+                      )}
+                      {isPhase2Installed &&
+                        divPos?.baselineInitialized && (
+                          <Badge variant="outline" className="text-xs">
+                            Baseline Synced
+                          </Badge>
+                        )}
                       {!pos.inActiveBasket && (
                         <Badge variant="secondary" className="text-xs">
                           Removed from basket
@@ -533,15 +612,36 @@ export function MeTokenStockVault({
                       raw B20) · Cost basis: {costBasisFormatted}{' '}
                       {pos.costBasisSymbol}
                     </p>
+                    {isPhase2Installed &&
+                      divPos &&
+                      divPos.harvestableDividendRaw > BigInt(0) && (
+                        <p className="text-xs text-emerald-600 dark:text-emerald-400 font-medium">
+                          Harvestable dividend: {harvestableFormatted} raw B20
+                          (keeper/CLI converts into locked{' '}
+                          {hubAsset?.symbol ?? 'hub'} backing)
+                        </p>
+                      )}
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isSubmitting || pos.rawBalance === BigInt(0)}
-                    onClick={() => withdrawStock(pos.stock, pos.rawBalance)}
-                  >
-                    Withdraw to Beneficiary
-                  </Button>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {needsBaselineSync && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={isSubmitting}
+                        onClick={() => syncDividendBaseline(pos.stock)}
+                      >
+                        Sync Dividend Baseline
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={isSubmitting || pos.rawBalance === BigInt(0)}
+                      onClick={() => withdrawStock(pos.stock, pos.rawBalance)}
+                    >
+                      Withdraw to Beneficiary
+                    </Button>
+                  </div>
                 </div>
               );
             })}
@@ -554,14 +654,74 @@ export function MeTokenStockVault({
         <CardHeader>
           <CardTitle className="text-base flex items-center gap-2">
             <ShieldCheck className="h-4 w-4" />
-            Configure Retirement Basket
+            Configure Stock Vault Strategy &amp; Basket
           </CardTitle>
           <CardDescription>
-            Choose up to 5 Coinbase Tokenized Stocks on Base (weights must total
-            100%).
+            Choose your vault strategy and up to 5 Coinbase Tokenized Stocks on
+            Base (weights must total 100%).
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
+          {/* Strategy Mode Selector (Phase 1 vs Phase 2) */}
+          <div className="space-y-2">
+            <Label className="text-sm font-medium">Vault Strategy Mode</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedMode(StockStrategyMode.RETIREMENT_VAULT)
+                }
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  effectiveMode === StockStrategyMode.RETIREMENT_VAULT
+                    ? 'border-primary bg-primary/5'
+                    : 'border-border hover:bg-muted/40'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm">
+                    {STOCK_STRATEGY_LABELS[StockStrategyMode.RETIREMENT_VAULT]}
+                  </span>
+                  <Badge variant="outline" className="text-[10px]">
+                    Phase 1
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Accumulate B20 stocks in your creator vault and withdraw
+                  shares to your beneficiary wallet.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isPhase2Installed}
+                onClick={() =>
+                  setSelectedMode(StockStrategyMode.DIVIDEND_BUYBACK)
+                }
+                className={`rounded-lg border p-3 text-left transition-colors ${
+                  effectiveMode === StockStrategyMode.DIVIDEND_BUYBACK
+                    ? 'border-primary bg-primary/5'
+                    : 'border-border hover:bg-muted/40'
+                } ${!isPhase2Installed ? 'opacity-60 cursor-not-allowed' : ''}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-sm">
+                    {STOCK_STRATEGY_LABELS[StockStrategyMode.DIVIDEND_BUYBACK]}
+                  </span>
+                  <Badge
+                    variant={isPhase2Installed ? 'default' : 'secondary'}
+                    className="text-[10px]"
+                  >
+                    {isPhase2Installed ? 'Phase 2' : 'Upgrade Pending'}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Convert verified B20 dividend proceeds into locked{' '}
+                  {hubAsset?.symbol ?? 'hub'} backing via authorized keepers or
+                  CLI while keeping stock principal intact.
+                </p>
+              </button>
+            </div>
+          </div>
           {/* Selected Basket */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">

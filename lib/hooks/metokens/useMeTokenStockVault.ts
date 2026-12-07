@@ -15,7 +15,9 @@ import {
 import {
   CONFIGURE_STOCK_STRATEGY_SELECTOR,
   DIAMOND_LOUPE_FACET_ADDRESS_ABI,
+  HARVEST_DIVIDENDS_SELECTOR,
   METOKEN_HUB_READ_ABI,
+  STOCK_DIVIDEND_FACET_ABI,
   STOCK_FACET_ABI,
   StockStrategyMode,
 } from '@/lib/contracts/metokens/stockFacet';
@@ -110,6 +112,7 @@ export interface PendingFeeBalance {
 
 export interface StockPositionState {
   stock: Address;
+  stockDecimals?: number;
   inActiveBasket: boolean;
   isApproved: boolean;
   rawBalance: bigint;
@@ -121,6 +124,17 @@ export interface StockPositionState {
   costBasisDecimals: number;
   costBasis: bigint;
   multiplierDeltaRaw: bigint;
+}
+
+export interface DividendPositionState {
+  corporateActionVerified: boolean;
+  baselineInitialized: boolean;
+  splitFactorWad: bigint;
+  maxVerifiedMultiplier: bigint;
+  currentDividendMultiplier: bigint;
+  principalDividendScaledBalance: bigint;
+  harvestableDividendRaw: bigint;
+  cumulativeDonated: bigint;
 }
 
 export interface ConfigureStockStrategyInput {
@@ -142,6 +156,7 @@ export function useMeTokenStockVault(
   const { toast } = useToast();
 
   const [isFacetInstalled, setIsFacetInstalled] = useState<boolean>(false);
+  const [isPhase2Installed, setIsPhase2Installed] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [maxFeeToStockBps, setMaxFeeToStockBps] = useState<number>(0);
   const [hubAsset, setHubAsset] = useState<AssetMetadata | null>(null);
@@ -154,6 +169,11 @@ export function useMeTokenStockVault(
   >([]);
   const [approvedStockSet, setApprovedStockSet] = useState<Set<string>>(new Set());
   const [positions, setPositions] = useState<StockPositionState[]>([]);
+  const [dividendPositionsByStock, setDividendPositionsByStock] = useState<
+    Record<string, DividendPositionState>
+  >({});
+  const [cumulativeDividendDonated, setCumulativeDividendDonated] =
+    useState<bigint>(BigInt(0));
   const [loading, setLoading] = useState<boolean>(true);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,19 +222,30 @@ export function useMeTokenStockVault(
       }
       setHubAsset(resolvedHubAsset);
 
-      // 2. Check via DiamondLoupe whether StockFacet is live on Base Diamond
-      const facetAddr = await publicClient.readContract({
-        address: METOKEN_DIAMOND_BASE,
-        abi: DIAMOND_LOUPE_FACET_ADDRESS_ABI,
-        functionName: 'facetAddress',
-        args: [CONFIGURE_STOCK_STRATEGY_SELECTOR],
-      });
+      // 2. Check via DiamondLoupe whether StockFacet (Phase 1) and StockDividendFacet (Phase 2) are live
+      const [facetAddr, phase2FacetAddr] = await Promise.all([
+        publicClient.readContract({
+          address: METOKEN_DIAMOND_BASE,
+          abi: DIAMOND_LOUPE_FACET_ADDRESS_ABI,
+          functionName: 'facetAddress',
+          args: [CONFIGURE_STOCK_STRATEGY_SELECTOR],
+        }),
+        publicClient.readContract({
+          address: METOKEN_DIAMOND_BASE,
+          abi: DIAMOND_LOUPE_FACET_ADDRESS_ABI,
+          functionName: 'facetAddress',
+          args: [HARVEST_DIVIDENDS_SELECTOR],
+        }),
+      ]);
 
       if (!facetAddr || facetAddr.toLowerCase() === zeroAddress) {
         setIsFacetInstalled(false);
+        setIsPhase2Installed(false);
         setIsHubAssetApprovedForKeeper(false);
         setConfig(null);
         setPositions([]);
+        setDividendPositionsByStock({});
+        setCumulativeDividendDonated(BigInt(0));
         setApprovedStockSet(new Set());
         setPendingFees(BigInt(0));
         setPendingFeeBalances([]);
@@ -222,7 +253,11 @@ export function useMeTokenStockVault(
         return;
       }
 
+      const phase2Live = Boolean(
+        phase2FacetAddr && phase2FacetAddr.toLowerCase() !== zeroAddress
+      );
       setIsFacetInstalled(true);
+      setIsPhase2Installed(phase2Live);
 
       // 3. Read global state & creator strategy config
       const [paused, maxFeeBps, rawCfg] = await Promise.all([
@@ -361,9 +396,16 @@ export function useMeTokenStockVault(
         });
 
         const nextApproved = new Set<string>();
+        const stockDecimalsMap = new Map<string, number>();
         approvalResults.forEach((res, idx) => {
-          if (res.status === 'success' && res.result.active) {
-            nextApproved.add(candidates[idx].toLowerCase());
+          if (res.status !== 'success') return;
+          const stockKey = candidates[idx].toLowerCase();
+          if (res.result.active) {
+            nextApproved.add(stockKey);
+          }
+          const dec = Number(res.result.decimals);
+          if (dec > 0) {
+            stockDecimalsMap.set(stockKey, dec);
           }
         });
         setApprovedStockSet(nextApproved);
@@ -427,6 +469,7 @@ export function useMeTokenStockVault(
             }
             return {
               stock,
+              stockDecimals: stockDecimalsMap.get(stock.toLowerCase()) ?? 8,
               inActiveBasket,
               isApproved,
               rawBalance: pos.rawBalance,
@@ -442,9 +485,72 @@ export function useMeTokenStockVault(
           })
         );
         setPositions(enriched);
+
+        // 5. Phase 2: fetch dividend position status & cumulative locked-backing donations
+        if (phase2Live) {
+          const [divResults, cumDonated] = await Promise.all([
+            enriched.length > 0
+              ? publicClient.multicall({
+                  contracts: enriched.map((p) => ({
+                    address: METOKEN_DIAMOND_BASE,
+                    abi: STOCK_DIVIDEND_FACET_ABI,
+                    functionName: 'getDividendPosition' as const,
+                    args: [meTokenAddress, p.stock] as const,
+                  })),
+                  allowFailure: true,
+                })
+              : Promise.resolve([]),
+            resolvedHubAsset
+              ? publicClient
+                  .readContract({
+                    address: METOKEN_DIAMOND_BASE,
+                    abi: STOCK_DIVIDEND_FACET_ABI,
+                    functionName: 'getCumulativeDividendDonations',
+                    args: [meTokenAddress, resolvedHubAsset.address],
+                  })
+                  .catch(() => BigInt(0))
+              : Promise.resolve(BigInt(0)),
+          ]);
+
+          const nextDivMap: Record<string, DividendPositionState> = {};
+          divResults.forEach((res, idx) => {
+            if (res.status !== 'success') return;
+            const stockKey = enriched[idx].stock.toLowerCase();
+            nextDivMap[stockKey] = {
+              corporateActionVerified: res.result.corporateActionVerified,
+              baselineInitialized: res.result.baselineInitialized,
+              splitFactorWad: res.result.splitFactorWad,
+              maxVerifiedMultiplier: res.result.maxVerifiedMultiplier,
+              currentDividendMultiplier: res.result.currentDividendMultiplier,
+              principalDividendScaledBalance:
+                res.result.principalDividendScaledBalance,
+              harvestableDividendRaw: res.result.harvestableDividendRaw,
+              cumulativeDonated: res.result.cumulativeDonated,
+            };
+          });
+          setDividendPositionsByStock(nextDivMap);
+          setCumulativeDividendDonated(cumDonated);
+        } else {
+          setDividendPositionsByStock({});
+          setCumulativeDividendDonated(BigInt(0));
+        }
       } else {
         setApprovedStockSet(new Set());
         setPositions([]);
+        setDividendPositionsByStock({});
+        if (phase2Live && resolvedHubAsset) {
+          const cumDonated = await publicClient
+            .readContract({
+              address: METOKEN_DIAMOND_BASE,
+              abi: STOCK_DIVIDEND_FACET_ABI,
+              functionName: 'getCumulativeDividendDonations',
+              args: [meTokenAddress, resolvedHubAsset.address],
+            })
+            .catch(() => BigInt(0));
+          setCumulativeDividendDonated(cumDonated);
+        } else {
+          setCumulativeDividendDonated(BigInt(0));
+        }
       }
     } catch (err) {
       logger.error('Failed to read StockFacet state:', err);
@@ -622,6 +728,23 @@ export function useMeTokenStockVault(
     [meTokenAddress, sendDiamondCalls]
   );
 
+  const syncDividendBaseline = useCallback(
+    async (stock: Address) => {
+      if (!meTokenAddress || !isPhase2Installed) return null;
+      const data = encodeFunctionData({
+        abi: STOCK_DIVIDEND_FACET_ABI,
+        functionName: 'syncDividendPrincipalBaseline',
+        args: [meTokenAddress, stock],
+      });
+      return sendDiamondCalls(
+        [{ target: METOKEN_DIAMOND_BASE, data }],
+        'Dividend Baseline Synced',
+        'Your principal baseline is snapshotted so future verified dividends can be harvested into locked backing.'
+      );
+    },
+    [meTokenAddress, isPhase2Installed, sendDiamondCalls]
+  );
+
   const lookupCustomStock = useCallback(
     async (stock: Address): Promise<StockPositionState | null> => {
       if (!meTokenAddress || !isFacetInstalled) return null;
@@ -652,6 +775,7 @@ export function useMeTokenStockVault(
       );
       return {
         stock,
+        stockDecimals: Number(assetCfg.decimals) > 0 ? Number(assetCfg.decimals) : 8,
         inActiveBasket,
         isApproved: Boolean(assetCfg.active),
         rawBalance: pos.rawBalance,
@@ -696,6 +820,7 @@ export function useMeTokenStockVault(
 
   return {
     isFacetInstalled,
+    isPhase2Installed,
     isPaused,
     maxFeeToStockBps,
     hubAsset,
@@ -705,6 +830,8 @@ export function useMeTokenStockVault(
     pendingFeeBalances,
     approvedStockSet,
     positions,
+    dividendPositionsByStock,
+    cumulativeDividendDonated,
     loading,
     isSubmitting,
     error,
@@ -714,6 +841,7 @@ export function useMeTokenStockVault(
     fundVault,
     withdrawStock,
     withdrawPendingFees,
+    syncDividendBaseline,
     lookupCustomStock,
     lookupCustomPendingFee,
   };
