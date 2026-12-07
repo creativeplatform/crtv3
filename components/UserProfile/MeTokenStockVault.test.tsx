@@ -59,6 +59,7 @@ vi.mock('@/lib/hooks/metokens/useMeTokenStockVault', () => ({
     isPhase2Installed: true,
     isPaused: false,
     maxFeeToStockBps: 5000,
+    meTokenOwner: '0x4444444444444444444444444444444444444444',
     hubAsset: {
       address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
       symbol: 'USDC',
@@ -601,6 +602,20 @@ describe('MeTokenStockVault recovery UI', () => {
       'Destination: 0x000000000000000000000000000000000000bE1e'
     );
 
+    // With override OFF, clicking Withdraw Stock passes the exact displayed beneficiary explicitly (never zeroAddress)
+    const defaultWithdrawBtn = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) => b.textContent?.trim() === 'Withdraw Stock') as HTMLButtonElement;
+    expect(defaultWithdrawBtn.disabled).toBe(false);
+    await act(async () => {
+      defaultWithdrawBtn.click();
+    });
+    expect(mocks.withdrawStock).toHaveBeenCalledWith(
+      CUSTOM_STOCK,
+      BigInt(100_000_000),
+      '0x000000000000000000000000000000000000bE1e'
+    );
+
     // Turning on custom recipient override with empty or zero address disables both withdrawal buttons
     const customRecipientSwitch = container.querySelector(
       '#use-custom-recovery-recipient'
@@ -661,5 +676,80 @@ describe('MeTokenStockVault recovery UI', () => {
       b.textContent?.includes('Save Stock Strategy')
     ) as HTMLButtonElement;
     expect(saveBtn.disabled).toBe(true);
+  });
+
+  it('disables recovery withdrawals when neither on-chain beneficiary nor owner is available', async () => {
+    mocks.vaultOverride = {
+      meTokenOwner: null,
+      config: {
+        ...DEFAULT_CONFIG,
+        beneficiary: '0x0000000000000000000000000000000000000000',
+      },
+    };
+    mocks.lookupCustomStock.mockResolvedValue({
+      stock: CUSTOM_STOCK,
+      stockDecimals: 8,
+      inActiveBasket: false,
+      isApproved: false,
+      rawBalance: BigInt(100_000_000),
+      scaledBalance: BigInt(100_000_000),
+      currentMultiplier: BigInt('1000000000000000000'),
+      principalScaledBalance: BigInt(100_000_000),
+      costBasisAsset: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913',
+      costBasisSymbol: 'USDC',
+      costBasisDecimals: 6,
+      costBasis: BigInt(280_000_000),
+      multiplierDeltaRaw: BigInt(0),
+    });
+    mocks.lookupCustomPendingFee.mockResolvedValue({
+      asset: CUSTOM_STOCK,
+      symbol: 'USDC',
+      decimals: 6,
+      amount: BigInt(5_000_000),
+      isCurrentHub: false,
+    });
+
+    await act(async () => {
+      root.render(
+        <MeTokenStockVault
+          meToken={METOKEN_A}
+          walletAddress={ELIGIBLE_RECIPIENT}
+        />
+      );
+    });
+
+    const recoveryTrigger = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) =>
+      b.textContent?.includes('Recover Unlisted Tokens')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      recoveryTrigger.click();
+    });
+
+    const assetInput = container.querySelector(
+      'input[placeholder*="Paste token address"]'
+    ) as HTMLInputElement;
+    await act(async () => {
+      setInputValue(assetInput, CUSTOM_STOCK);
+    });
+
+    const checkButton = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('Check Balance')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      checkButton.click();
+    });
+
+    const withdrawStockBtn = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) => b.textContent?.trim() === 'Withdraw Stock') as HTMLButtonElement;
+    const withdrawFeeBtn = Array.from(
+      container.querySelectorAll('button')
+    ).find(
+      (b) => b.textContent?.trim() === 'Withdraw Pending Fees'
+    ) as HTMLButtonElement;
+    expect(withdrawStockBtn.disabled).toBe(true);
+    expect(withdrawFeeBtn.disabled).toBe(true);
   });
 });

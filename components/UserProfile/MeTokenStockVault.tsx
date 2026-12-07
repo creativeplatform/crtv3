@@ -143,6 +143,7 @@ export function MeTokenStockVault({
     isPhase2Installed,
     isPaused,
     maxFeeToStockBps,
+    meTokenOwner,
     hubAsset,
     isHubAssetApprovedForKeeper,
     config,
@@ -308,19 +309,12 @@ export function MeTokenStockVault({
   const isRecoveryRecipientValid = useCustomRecoveryRecipient
     ? isCustomRecoveryRecipientValid
     : true;
-  const resolvedRecoveryRecipient = (
-    useCustomRecoveryRecipient && isCustomRecoveryRecipientValid
-      ? trimmedRecoveryRecipient
-      : zeroAddress
-  ) as Address;
 
   const defaultRecoveryDestination: Address | null =
     config?.beneficiary && config.beneficiary !== zeroAddress
       ? config.beneficiary
-      : walletAddress &&
-          isAddress(walletAddress) &&
-          walletAddress.toLowerCase() !== zeroAddress
-        ? (walletAddress as Address)
+      : meTokenOwner && meTokenOwner !== zeroAddress
+        ? meTokenOwner
         : null;
 
   const effectiveRecoveryDestination: Address | null = useCustomRecoveryRecipient
@@ -329,6 +323,10 @@ export function MeTokenStockVault({
       : null
     : defaultRecoveryDestination;
 
+  const canSubmitRecoveryWithdrawal = Boolean(
+    isRecoveryRecipientValid && effectiveRecoveryDestination
+  );
+
   const recoveryResultsFresh = Boolean(
     customQueriedContext &&
       customQueriedContext.meToken === meTokenAddress.toLowerCase() &&
@@ -336,21 +334,25 @@ export function MeTokenStockVault({
   );
 
   const handleRecoverStock = async (stock: Address, rawAmount: bigint) => {
-    if (!isRecoveryRecipientValid || !recoveryResultsFresh) return;
+    if (!effectiveRecoveryDestination || !recoveryResultsFresh) return;
     const reqSeq = lookupSeqRef.current;
-    const txHash = await withdrawStock(stock, rawAmount, resolvedRecoveryRecipient);
+    const txHash = await withdrawStock(
+      stock,
+      rawAmount,
+      effectiveRecoveryDestination
+    );
     if (txHash && reqSeq === lookupSeqRef.current) {
       await handleLookupCustomAsset(stock);
     }
   };
 
   const handleRecoverPendingFees = async (asset: Address, amount: bigint) => {
-    if (!isRecoveryRecipientValid || !recoveryResultsFresh) return;
+    if (!effectiveRecoveryDestination || !recoveryResultsFresh) return;
     const reqSeq = lookupSeqRef.current;
     const txHash = await withdrawPendingFees(
       asset,
       amount,
-      resolvedRecoveryRecipient
+      effectiveRecoveryDestination
     );
     if (txHash && reqSeq === lookupSeqRef.current) {
       await handleLookupCustomAsset(asset);
@@ -1363,7 +1365,7 @@ export function MeTokenStockVault({
                               {effectiveRecoveryDestination ??
                                 (useCustomRecoveryRecipient
                                   ? 'Enter a valid wallet above'
-                                  : 'Configured payout wallet')}
+                                  : 'Unavailable — enable a custom wallet or refresh')}
                             </span>
                           </p>
                         </div>
@@ -1371,7 +1373,7 @@ export function MeTokenStockVault({
                           size="sm"
                           variant="outline"
                           className="shrink-0"
-                          disabled={isSubmitting || !isRecoveryRecipientValid}
+                          disabled={isSubmitting || !canSubmitRecoveryWithdrawal}
                           onClick={() =>
                             handleRecoverStock(
                               customStockResult.stock,
@@ -1408,7 +1410,7 @@ export function MeTokenStockVault({
                               {effectiveRecoveryDestination ??
                                 (useCustomRecoveryRecipient
                                   ? 'Enter a valid wallet above'
-                                  : 'Configured payout wallet')}
+                                  : 'Unavailable — enable a custom wallet or refresh')}
                             </span>
                           </p>
                         </div>
@@ -1416,7 +1418,7 @@ export function MeTokenStockVault({
                           size="sm"
                           variant="outline"
                           className="shrink-0"
-                          disabled={isSubmitting || !isRecoveryRecipientValid}
+                          disabled={isSubmitting || !canSubmitRecoveryWithdrawal}
                           onClick={() =>
                             handleRecoverPendingFees(
                               customFeeResult.asset,

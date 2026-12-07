@@ -159,6 +159,7 @@ export function useMeTokenStockVault(
   const [isPhase2Installed, setIsPhase2Installed] = useState<boolean>(false);
   const [isPaused, setIsPaused] = useState<boolean>(false);
   const [maxFeeToStockBps, setMaxFeeToStockBps] = useState<number>(0);
+  const [meTokenOwner, setMeTokenOwner] = useState<Address | null>(null);
   const [hubAsset, setHubAsset] = useState<AssetMetadata | null>(null);
   const [isHubAssetApprovedForKeeper, setIsHubAssetApprovedForKeeper] =
     useState<boolean>(false);
@@ -197,8 +198,9 @@ export function useMeTokenStockVault(
     setLoading(true);
     setError(null);
     try {
-      // 1. Resolve the meToken's live hub connector asset onchain (DAI / USDC / USDS / GHO)
+      // 1. Resolve the meToken's live owner and hub connector asset onchain (DAI / USDC / USDS / GHO)
       let resolvedHubAsset: AssetMetadata | null = null;
+      let resolvedMeTokenOwner: Address | null = null;
       try {
         const meTokenInfo = await publicClient.readContract({
           address: METOKEN_DIAMOND_BASE,
@@ -206,6 +208,9 @@ export function useMeTokenStockVault(
           functionName: 'getMeTokenInfo',
           args: [meTokenAddress],
         });
+        if (meTokenInfo.owner && meTokenInfo.owner !== zeroAddress) {
+          resolvedMeTokenOwner = meTokenInfo.owner;
+        }
         if (meTokenInfo.hubId > BigInt(0)) {
           const hubInfo = await publicClient.readContract({
             address: METOKEN_DIAMOND_BASE,
@@ -220,6 +225,7 @@ export function useMeTokenStockVault(
       } catch (hubErr) {
         logger.warn('Could not read onchain hub asset for meToken:', hubErr);
       }
+      setMeTokenOwner(resolvedMeTokenOwner);
       setHubAsset(resolvedHubAsset);
 
       // 2. Check via DiamondLoupe whether StockFacet (Phase 1) and StockDividendFacet (Phase 2) are live
@@ -823,6 +829,7 @@ export function useMeTokenStockVault(
     isPhase2Installed,
     isPaused,
     maxFeeToStockBps,
+    meTokenOwner,
     hubAsset,
     isHubAssetApprovedForKeeper,
     config,
