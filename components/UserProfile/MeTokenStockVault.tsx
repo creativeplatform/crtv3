@@ -153,6 +153,7 @@ export function MeTokenStockVault({
     dividendPositionsByStock,
     cumulativeDividendDonated,
     loading: vaultLoading,
+    error: vaultError,
     isSubmitting,
     refetch,
     configureStrategy,
@@ -310,8 +311,11 @@ export function MeTokenStockVault({
     ? isCustomRecoveryRecipientValid
     : true;
 
-  const defaultRecoveryDestination: Address | null =
-    config?.beneficiary && config.beneficiary !== zeroAddress
+  const hasLoadedVaultConfig = !vaultLoading && !vaultError && config !== null;
+
+  const defaultRecoveryDestination: Address | null = !hasLoadedVaultConfig
+    ? null
+    : config.beneficiary && config.beneficiary !== zeroAddress
       ? config.beneficiary
       : meTokenOwner && meTokenOwner !== zeroAddress
         ? meTokenOwner
