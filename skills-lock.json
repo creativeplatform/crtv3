@@ -1,59 +1,66 @@
 {
-  "version": 1,
   "skills": {
     "agentic-gateway": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "ddc17a471e10d35f462fbe84a9022535f123da3174597be23bee4f2970e02b24",
       "skillPath": "skills/agentic-gateway/SKILL.md",
-      "computedHash": "ba73b928171ee1536d296de438987047e6e9af51b8d1a01f9abfe5a1ff94a08b"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
     },
     "alchemy-api": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "1ecaf1ec86a4c53c12ca4676cfb93b2b8b158851f171c99ef3e52791a7b74b87",
       "skillPath": "skills/alchemy-api/SKILL.md",
-      "computedHash": "d8993aa315de532396acb5837cf0fdf817cab18b77bd7b1f5f73b04519be4ab8"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
     },
     "alchemy-cli": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "69149260035f6f5cdbf5592d174392425630f3aaf71d6587a075f560474db78a",
       "skillPath": "skills/alchemy-cli/SKILL.md",
-      "computedHash": "d9d6b6acfe651724143eb9507116dabef473f4ac6b7f863ca12c4db469388fda"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
     },
     "alchemy-mcp": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "3a0a17d996ff803a3b777eff9c52fb947178562c7347a040f487e2411c3d10fa",
       "skillPath": "skills/alchemy-mcp/SKILL.md",
-      "computedHash": "f78fa7571e206467474a366cf292f4920bacf9df6896e2e7c7d711e7d40acbb3"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
     },
     "allium": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "5e2597de5a4393e70f8bcff21acfc671165636cb4b01f70c0ec599d485b92cbd",
       "skillPath": "skills/ecosystem/allium/SKILL.md",
-      "computedHash": "9e6620d60c463f7de46e47a241c9d7b6100d2b76afd635aa35c16946b2dd9c2f"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
+    },
+    "modern-web-guidance": {
+      "commit": "9eb7c2884b645e85d6da1731fcaa96f5146f01a6",
+      "computedHash": "3bbe99737af239ef4acf33763f7cdf2c9695a0f9a46d07597908a264708d7002",
+      "skillPath": "skills/modern-web-guidance/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
     },
     "opensea": {
-      "source": "alchemyplatform/skills",
-      "sourceType": "github",
+      "computedHash": "2cec695a4c4c63480cd9a4a10e9f3158b1af67e71a8951bfce381c4d9556b1d5",
       "skillPath": "skills/ecosystem/opensea/SKILL.md",
-      "computedHash": "44e503f60847825ffa413b7ffe5b7a72936d3cf10d0297e04a8c2624190db98c"
+      "source": "alchemyplatform/skills",
+      "sourceType": "github"
     },
     "typesafe-ai": {
-      "source": "typesafe-ai/skills",
-      "sourceType": "github",
+      "computedHash": "e2d1f6d68a1a79d44d401b9c6ba1afa042b14787ea8fdb0c78b8ff5f4740db80",
       "skillPath": "skills/typesafe-ai/SKILL.md",
-      "computedHash": "9cd84c5e535dec8dec59917c110f9c00b4a61faadb86b432ec7e41051170af12"
+      "source": "typesafe-ai/skills",
+      "sourceType": "github"
     },
     "upstash-qstash-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
+      "computedHash": "d582fd9ebd83a6b6a6629777a3c99afe287631b15f8eaa6bdfdb97f21f648ab4",
       "skillPath": "skills/upstash-qstash-js/SKILL.md",
-      "computedHash": "cd248bc0a8a0686da6897295d8bd3f854a778a963adbf024f002e9387d44b9bd"
+      "source": "upstash/skills",
+      "sourceType": "github"
     },
     "upstash-workflow-js": {
-      "source": "upstash/skills",
-      "sourceType": "github",
+      "computedHash": "0377c92fcf13e5d1c46dc7c73458c307f650dcc51f8e39ab64170b1ab023b77c",
       "skillPath": "skills/upstash-workflow-js/SKILL.md",
-      "computedHash": "43c4b1b0445972c9e340bf8893a1aa928a8ed73618fede41df1d9f8931b9ad3a"
+      "source": "upstash/skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

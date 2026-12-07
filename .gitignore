@@ -6,6 +6,7 @@
 .pnp.js
 .yarn/install-state.gz
 .yarn-cache-local/
+.pnpm-store/
 
 # Subgraph build artifacts and deps (keep source code committed)
 /subgraphs/node_modules/
@@ -63,6 +64,7 @@ subgraphs/**/node_modules/
 .vscode/
 .agent/
 .claude/
+.codex-attachments/
 
 # Supabase CLI local state
 supabase/.temp/
