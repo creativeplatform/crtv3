@@ -22,6 +22,8 @@ const MOCK_STOCKS = [
     contractAddress: '0xb2000000000000000000002D0BA3164cc74f58B7',
     symbol: 'GOOGLc',
     name: 'Alphabet Tokenized Stock',
+    decimals: 8,
+    iconUrl: 'https://assets.coinbase.com/googlc.png',
     multiplier: 1.0,
   },
 ];
@@ -156,8 +158,19 @@ describe('MeTokenStockVault recovery UI', () => {
       root.render(<MeTokenStockVault meToken={METOKEN_A} />);
     });
 
+    // Open collapsible recovery section
+    const recoveryTrigger = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) =>
+      b.textContent?.includes('Recover Unlisted Tokens')
+    ) as HTMLButtonElement;
+    expect(recoveryTrigger).toBeTruthy();
+    await act(async () => {
+      recoveryTrigger.click();
+    });
+
     const assetInput = container.querySelector(
-      'input[placeholder*="Paste B20 stock"]'
+      'input[placeholder*="Paste token address"]'
     ) as HTMLInputElement;
     expect(assetInput).toBeTruthy();
 
@@ -166,7 +179,7 @@ describe('MeTokenStockVault recovery UI', () => {
     });
 
     const checkButton = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.includes('Check Onchain Balance')
+      (b) => b.textContent?.includes('Check Balance')
     ) as HTMLButtonElement;
     expect(checkButton).toBeTruthy();
 
@@ -252,8 +265,27 @@ describe('MeTokenStockVault recovery UI', () => {
       root.render(<MeTokenStockVault meToken={METOKEN_A} />);
     });
 
+    // Open collapsible recovery section
+    const recoveryTrigger = Array.from(
+      container.querySelectorAll('button')
+    ).find((b) =>
+      b.textContent?.includes('Recover Unlisted Tokens')
+    ) as HTMLButtonElement;
+    await act(async () => {
+      recoveryTrigger.click();
+    });
+
+    // Enable optional custom recipient switch
+    const customRecipientSwitch = container.querySelector(
+      '#use-custom-recovery-recipient'
+    ) as HTMLButtonElement;
+    expect(customRecipientSwitch).toBeTruthy();
+    await act(async () => {
+      customRecipientSwitch.click();
+    });
+
     const assetInput = container.querySelector(
-      'input[placeholder*="Paste B20 stock"]'
+      'input[placeholder*="Paste token address"]'
     ) as HTMLInputElement;
     const recipientInput = container.querySelector(
       '#recovery-recipient'
@@ -265,7 +297,7 @@ describe('MeTokenStockVault recovery UI', () => {
     });
 
     const checkButton = Array.from(container.querySelectorAll('button')).find(
-      (b) => b.textContent?.includes('Check Onchain Balance')
+      (b) => b.textContent?.includes('Check Balance')
     ) as HTMLButtonElement;
 
     await act(async () => {
@@ -375,13 +407,18 @@ describe('MeTokenStockVault recovery UI', () => {
       root.render(<MeTokenStockVault meToken={METOKEN_A} />);
     });
 
-    expect(container.textContent).toContain('Dividends Donated to Backing');
+    expect(container.textContent).toContain('Dividends Donated');
     expect(container.textContent).toContain('196.08 USDC');
-    expect(container.textContent).toContain('Corporate Action Verified');
-    expect(container.textContent).toContain('Harvestable dividend: 0.019608 raw B20');
+    expect(container.textContent).toContain('Verified');
+    expect(container.textContent).toContain('Ready to harvest: 0.019608 shares');
+
+    const logoImg = container.querySelector(
+      'img[src="https://assets.coinbase.com/googlc.png"]'
+    ) as HTMLImageElement;
+    expect(logoImg).toBeTruthy();
 
     const syncBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Sync Dividend Baseline')
+      b.textContent?.includes('Sync Baseline')
     ) as HTMLButtonElement;
     expect(syncBtn).toBeTruthy();
 
@@ -406,7 +443,7 @@ describe('MeTokenStockVault recovery UI', () => {
     ).find((b) => b.textContent?.includes('Dividend Buyback')) as HTMLButtonElement;
     expect(dividendModeBtn).toBeTruthy();
     expect(dividendModeBtn.disabled).toBe(true);
-    expect(dividendModeBtn.textContent).toContain('Upgrade Pending');
+    expect(dividendModeBtn.textContent).toContain('Coming soon');
   });
 
   it('resets strategy selection to Creator Retirement Fund when switching to an unconfigured meToken', async () => {
@@ -503,7 +540,7 @@ describe('MeTokenStockVault recovery UI', () => {
       root.render(<MeTokenStockVault meToken={METOKEN_A} />);
     });
 
-    expect(container.textContent).toContain('10.250000 scaled shares (10.000000 raw B20)');
-    expect(container.textContent).toContain('Harvestable dividend: 0.250000 raw B20');
+    expect(container.textContent).toContain('10.2500 shares');
+    expect(container.textContent).toContain('Ready to harvest: 0.250000 shares');
   });
 });
