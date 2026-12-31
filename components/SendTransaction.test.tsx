@@ -87,6 +87,14 @@ describe("Base USDC shortfall", () => {
     expect(links.map(a => a.href)).toEqual([
       "https://www.bitpont.com/swap/base/eth/usdc/#swap-workspace",
       "https://www.bitpont.com/bridge/solana/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/evm-56/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/evm-56/usdt/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/evm-56/bnb/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/arbitrum/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/ethereum/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/polygon/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/optimism/usdc/base/usdc/#bridgeTicket",
+      "https://www.bitpont.com/bridge/avalanche/usdc/base/usdc/#bridgeTicket",
     ]);
     for (const link of links) expect(link.rel).toBe("noopener noreferrer");
 

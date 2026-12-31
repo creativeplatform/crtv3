@@ -35,6 +35,38 @@ export function UsdcShortfall({ amount, balance }: UsdcShortfallProps) {
             href="https://www.bitpont.com/bridge/solana/usdc/base/usdc/#bridgeTicket">
             Bridge USDC from Solana to Base ↗
           </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/evm-56/usdc/base/usdc/#bridgeTicket">
+            Bridge Binance-Peg USDC from BNB Smart Chain to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/evm-56/usdt/base/usdc/#bridgeTicket">
+            Bridge Binance-Peg USDT from BNB Smart Chain to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/evm-56/bnb/base/usdc/#bridgeTicket">
+            Bridge BNB from BNB Smart Chain to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/arbitrum/usdc/base/usdc/#bridgeTicket">
+            Bridge USDC from Arbitrum to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/ethereum/usdc/base/usdc/#bridgeTicket">
+            Bridge USDC from Ethereum to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/polygon/usdc/base/usdc/#bridgeTicket">
+            Bridge USDC from Polygon to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/optimism/usdc/base/usdc/#bridgeTicket">
+            Bridge USDC from Optimism to Base ↗
+          </a>
+          <a className="underline" target="_blank" rel="noopener noreferrer"
+            href="https://www.bitpont.com/bridge/avalanche/usdc/base/usdc/#bridgeTicket">
+            Bridge USDC from Avalanche to Base ↗
+          </a>
         </div>
       </details>
     </div>
