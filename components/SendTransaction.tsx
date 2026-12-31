@@ -26,8 +26,10 @@
 
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
-import { useSmartAccountClient } from "@/lib/wallet/react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useChain, useSmartAccountClient } from "@/lib/wallet/react";
+import { UsdcShortfall } from "@/components/wallet/funding/UsdcShortfall";
+import { base } from "viem/chains";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,9 +91,18 @@ export default function SendTransaction() {
   });
 
   const { address, client } = useSmartAccountClient({});
+  const { chain } = useChain();
+  const requestId = useRef(0);
+  const [balanceAccount, setBalanceAccount] = useState<string | null>(null);
+  const [balanceFailed, setBalanceFailed] = useState(false);
+  const hasBalance = Boolean(address && balanceAccount === address);
+  const checkingBalance = !hasBalance && !balanceFailed;
 
   // Fetch token balances
   const fetchBalances = useCallback(async () => {
+    const request = ++requestId.current;
+    setBalanceAccount(null);
+    setBalanceFailed(false);
     if (!address || !client) return;
 
     try {
@@ -118,10 +129,15 @@ export default function SendTransaction() {
         DAI: formatUnits(daiBalance, DAI_TOKEN_DECIMALS),
       };
 
+      // Discard a slow response for a previous account or refresh.
+      if (request !== requestId.current) return;
       logger.debug('Fetched balances:', newBalances);
       setBalances(newBalances);
+      setBalanceAccount(address);
       
     } catch (error) {
+      if (request !== requestId.current) return;
+      setBalanceFailed(true);
       logger.error('Error fetching balances:', error);
     }
   }, [address, client]);
@@ -129,6 +145,7 @@ export default function SendTransaction() {
   // Fetch balances on mount and when address changes
   useEffect(() => {
     fetchBalances();
+    return () => { requestId.current++; };
   }, [address, client, fetchBalances]);
 
   const handleSend = async (e: React.FormEvent) => {
@@ -318,15 +335,34 @@ export default function SendTransaction() {
               <SelectItem value="DAI">DAI</SelectItem>
             </SelectContent>
           </Select>
-          <div className="flex justify-between text-xs text-muted-foreground">
-            <span>Balance: {parseFloat(balances[selectedToken]).toFixed(6)} {selectedToken}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+            <span aria-live="polite">
+              {hasBalance
+                ? `Balance: ${parseFloat(balances[selectedToken]).toFixed(6)} ${selectedToken}`
+                : balanceFailed ? 'Balance unavailable' : 'Checking balance…'}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-5 px-2 text-xs"
+              disabled={isSendingUserOperation || checkingBalance}
+              onClick={() => {
+                if (error && error === validateSendBalance(selectedToken, amount, balances[selectedToken])) {
+                  setError(null);
+                }
+                fetchBalances();
+              }}
+            >
+              Refresh balance
+            </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={handleMaxAmount}
               className="h-5 px-2 text-xs"
-              disabled={isSendingUserOperation}
+              disabled={isSendingUserOperation || !hasBalance}
             >
               MAX
             </Button>
@@ -360,11 +396,16 @@ export default function SendTransaction() {
           />
         </div>
 
+        {selectedToken === 'USDC' && chain.id === base.id && hasBalance &&
+          !isSendingUserOperation && !transactionHash && (
+            <UsdcShortfall amount={amount} balance={balances.USDC} />
+          )}
+
         {/* Send Button */}
         <Button
           onClick={handleSend}
           className="w-full"
-          disabled={isSendingUserOperation || !recipient || !amount}
+          disabled={isSendingUserOperation || !hasBalance || !recipient || !amount}
         >
           {isSendingUserOperation ? (
             <>
